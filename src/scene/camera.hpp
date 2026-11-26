@@ -21,9 +21,9 @@ enum class Projection : uint8_t {
 // frame renders through exactly one of them.
 class Camera {
 public:
-    Camera(float azimuth   = glm::radians(45.0f),
+    Camera(float azimuth   = glm::radians(90.0f),
            float polar     = glm::radians(45.0f),
-           float distance = 24.0f);
+           float distance  = 24.0f);
 
     // Rotate the orbit; polar is clamped away from the singularities.
     void orbit(float dxPixels, float dyPiexls);

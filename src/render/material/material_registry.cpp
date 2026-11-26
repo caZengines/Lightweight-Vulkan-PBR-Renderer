@@ -10,12 +10,13 @@ Material& MaterialRegistry::create(Material::SlotHandles handles,
                                    const resource::MaterialData& data,
                                    const Sampler& texSampler,
                                    const Sampler& norSampler,
-                                   const resource::ResourceRegistry& registry) {
+                                   const resource::ResourceRegistry& registry, 
+                                   VmaAllocator alloc) {
     const MaterialId id = static_cast<MaterialId>(materials_.size());
     // The Material constructor is private to the registry, so make_unique cannot
     // be used here.
     materials_.emplace_back(std::unique_ptr<Material>{
-        new Material(id, std::move(handles), data, texSampler, norSampler, registry)});
+        new Material(id, std::move(handles), data, texSampler, norSampler, registry, alloc)});
     return *materials_.back();
 }
 

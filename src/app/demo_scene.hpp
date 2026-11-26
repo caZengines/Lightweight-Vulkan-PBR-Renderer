@@ -1,5 +1,6 @@
 #pragma once
 
+#include "rhi/memory/vma_allocator.hpp"
 #define GLM_FORCE_DEPTH_ZERO_TO_ONE
 #include <glm/glm.hpp>
 
@@ -39,7 +40,7 @@ public:
     // samplers are composition-root pieces shared by all content.
     void build(const Sampler& albedoSampler, const Sampler& normalSampler,
                resource::AssetLibrary& assets, resource::ResourceRegistry& registry,
-               resource::UploadQueue& queue, render::MaterialRegistry& materials);
+               resource::UploadQueue& queue, render::MaterialRegistry& materials, VmaAllocator alloc);
 
     [[nodiscard]] const render::FrameParams& frameParams() const { return frameParams_; }
 
@@ -50,7 +51,7 @@ private:
     // shared textures upload once.
     void buildglTFdemo(const Sampler& albedoSampler, const Sampler& normalSampler,
                        resource::AssetLibrary& assets, resource::ResourceRegistry& registry,
-                       resource::UploadQueue& queue, render::MaterialRegistry& materials);
+                       resource::UploadQueue& queue, render::MaterialRegistry& materials, VmaAllocator alloc);
 
     // Resolves one material texture slot to an asset handle; empty handle
     // when the slot has no usable texture (Material falls back to the

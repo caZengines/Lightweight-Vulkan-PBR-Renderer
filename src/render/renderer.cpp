@@ -1,4 +1,5 @@
 #include "render/renderer.hpp"
+#include "material/material_pipeline_key.hpp"
 #include "platform/log.hpp"
 #include "platform/cpu.h"
 #include "rhi/device/rhi_factory.hpp"
@@ -408,7 +409,7 @@ MaterialPipelineKey key, bool blend, const RenderTarget& target) {
     spec.depthWrite  = !blend;
     spec.blendEnable = blend;
 
-    spec.SpecializationConstants.reserve(kActiveMaterialUvSlots.size());
+    spec.SpecializationConstants.reserve(kActiveMaterialUvSlots.size() +1);
     std::string detail;
     for(size_t i = 0 ; i < kActiveMaterialUvSlots.size() ; ++i) {
         const auto& info = kActiveMaterialUvSlots[i];
@@ -418,6 +419,9 @@ MaterialPipelineKey key, bool blend, const RenderTarget& target) {
         if (!detail.empty()) detail += ", ";
         detail += std::to_string(static_cast<uint32_t>(info.first)) + "=" + (value ? "1" : "0");
     }
+    const uint32_t hasTransform = (key & kTextureTransformBit) ? 1u : 0u; 
+    spec.SpecializationConstants.emplace_back(
+        SpecializationConstantValue{static_cast<uint32_t>(MaterialUvSlot::Transform), hasTransform});
 
     slot = &graphicsPipelines_->get(*graphicsLayout_, spirvPath_, spec);
     platform::LogLocator::get().write(

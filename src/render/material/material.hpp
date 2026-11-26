@@ -6,6 +6,8 @@
 #include "resource/import/gltf_importer.hpp"
 #include "rhi/descriptor/descriptor_set_id.hpp"
 #include "rhi/descriptor/descriptor_write.hpp"
+#include "rhi/memory/vma_allocator.hpp"
+#include "vulkan/vulkan.hpp"
 
 #include <array>
 #include <cstdint>
@@ -88,7 +90,8 @@ class Material {
         Material(MaterialId id, SlotHandles handles,
                  const resource::MaterialData& data,
                  const Sampler& texSampler, const Sampler& norSampler,
-                 const resource::ResourceRegistry& registry);
+                 const resource::ResourceRegistry& registry,
+                 VmaAllocator alloc);
 
         MaterialId                             id_ = kInvalidMaterialId;
         resource::AlphaMode                    alphaMode_ = resource::AlphaMode::Opaque;
@@ -99,11 +102,14 @@ class Material {
         SlotHandles                            handles_{};
         vk::Sampler                            texSamplerHandle_;
         vk::Sampler                            norSamplerHandle_;
+        // Transform Info.
+        rhi::VmaBuffer                         texturesTransformBuffer_{};
 
         // Indexed by MaterialTextureSlot: the single storage location for a slot's
         // descriptor value.  Both arrays are filled by one loop in the constructor.
         std::array<vk::DescriptorImageInfo, resource::kMaterialSlotCount> mapInfos_{};
         std::array<vk::DescriptorImageInfo, resource::kMaterialSlotCount> samplerInfos_{};
+        vk::DescriptorBufferInfo                                          texturesTransformInfo_{};
 
         rhi::DescriptorSetId                   descriptorSetId_ = rhi::kInvalidDescriptorSet;
         vk::DescriptorSet                      descriptorSet_   = nullptr;

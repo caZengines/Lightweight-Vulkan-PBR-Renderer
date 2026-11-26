@@ -212,7 +212,7 @@ void App::initSamplers() {
 void App::initContent() {
     demoScene_.build(*albedoSampler_, *normalSampler_,
                      *assetLibrary_, *resourceRegistry_, *uploadQueue_,
-                     materialRegistry_);
+                     materialRegistry_, vmaContext_->getAllocator());
 }
 
 void App::initRender() {

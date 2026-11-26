@@ -112,6 +112,73 @@ bool getCenterPosistion(const tg3_accessor& accessor, glm::vec3& center) {
     return true;
 }
 
+const tg3_value* findExtension(const tg3_extras_ext& ext, const char* name) {
+    for(uint32_t i = 0 ; i < ext.extensions_count; ++i) {
+        const tg3_extension& extension = ext.extensions[i];
+        const size_t length = std::strlen(name);
+
+        if(extension.name.data && (extension.name.len == length) && 
+            std::memcmp(extension.name.data, name, length) == 0) {
+                return &extension.value;
+        }
+    }
+
+    return nullptr;
+}
+
+const tg3_value* findMember(const tg3_value* object, const char* name) {
+    if(!object || object->type != TG3_VALUE_OBJECT) return nullptr;
+
+    const size_t length = std::strlen(name);
+    for(uint32_t i = 0 ; i < object->object_count ; ++i) {
+        const tg3_kv_pair& pair = object->object_data[i];
+        if(pair.key.data && (pair.key.len == length) &&
+            std::memcmp(pair.key.data, name, length) == 0) {
+                return &pair.value;
+        }
+    }
+    return nullptr;
+}
+
+bool readNumber(const tg3_value* value, double* result, size_t n) {
+    if (!value || n == 0) return false;
+
+    if (value->type == TG3_VALUE_ARRAY) {
+        if (value->array_count < n) return false;
+        for (size_t i = 0; i < n; ++i) {
+            const tg3_value& e = value->array_data[i];
+            if (e.type == TG3_VALUE_INT) {
+                result[i] = static_cast<double>(e.int_val);
+            } else if (e.type == TG3_VALUE_REAL) {
+                result[i] = e.real_val;
+            } else {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (n != 1) return false;
+    if (value->type == TG3_VALUE_INT) {
+        result[0] = static_cast<double>(value->int_val);
+        return true;
+    }
+    if (value->type == TG3_VALUE_REAL) {
+        result[0] = value->real_val;
+        return true;
+    }
+    return false;
+}
+
+bool readInt(const tg3_value* value, uint32_t& result)
+{
+    if (!value || value->type != TG3_VALUE_INT) return false;
+
+    if (value->int_val < INT32_MIN || value->int_val > INT32_MAX) return false;
+
+    result = static_cast<uint32_t>(value->int_val);
+    return true;
+}
+
 // Describes how to read one accessor. The base data (when present) is
 // validated once, so per-element reads are just pointer arithmetic. Sparse
 // substitutions are stored separately and resolved during sequential reads.
@@ -564,7 +631,6 @@ bool loadPrimitive(const tg3_model& model,
             "[glTF] warning: unsupported POSITION accessor, primitive skipped");
         return false;
     }
-    const double *min = positionAccessor.min_values;
     const AccessorData positionData = prepareAccessor(model, positionIndex);
     const uint64_t vertexCount = positionData.count();
 
@@ -688,7 +754,7 @@ resource::AlphaMode parseAlphaMode(tg3_str alphaMode) {
 // Reads one texture reference. An out-of-range index disables the slot
 // instead of failing the whole model. (Normal/occlusion texture infos are
 // distinct glTF structs with the same leading fields, so scalars in.)
-resource::TextureSlot parseTextureSlot(int32_t textureIndex, int32_t texCoord,
+resource::TextureSlot parseTextureSlot(const tg3_extras_ext& ext, int32_t textureIndex, int32_t texCoord, 
                                        uint32_t textureCount) {
     resource::TextureSlot slot;
     if (textureIndex >= 0) {
@@ -698,7 +764,50 @@ resource::TextureSlot parseTextureSlot(int32_t textureIndex, int32_t texCoord,
         } else {
             log::get().write(platform::LogLevel::Warning,
                 "[glTF] warning: material texture index out of range; slot disabled");
+            return slot;
         }
+    }
+    if(const auto textTransform = findExtension(ext, "KHR_texture_transform")) {
+        glm::vec2 offset(0.0f, 0.0f);
+        glm::vec2 scale (1.0f, 1.0f);
+        float     rotation = 0.0f;
+        slot.hasTransform = true;
+        if(const tg3_value* v = findMember(textTransform, "offset")) {
+            double tmp[2]{};
+            if(readNumber(v, tmp, 2)) offset = glm::vec2(tmp[0], tmp[1]);
+            else log::get().write(platform::LogLevel::Warning,
+                     "[glTF] warning: KHR_texture_transform.offset malformed; using (0.0,0.0)");
+        }
+        if(const tg3_value* v = findMember(textTransform, "scale")) {
+            double tmp[2]{1.0f, 1.0f};
+            if(readNumber(v, tmp, 2)) scale = glm::vec2(tmp[0], tmp[1]);
+            else log::get().write(platform::LogLevel::Warning,
+                     "[glTF] warning: KHR_texture_transform.scale malformed; using (1.0,1.0)");
+
+        }
+        if(const tg3_value* v = findMember(textTransform, "rotation")) {
+            double tmp[1]{0.0f};
+            if(readNumber(v, tmp, 1)) rotation = static_cast<float>(tmp[0]);
+            else log::get().write(platform::LogLevel::Warning,
+                     "[glTF] warning: KHR_texture_transform.rotation malformed; using 0.0");
+        }
+        if(const tg3_value* transTexCoord = findMember(textTransform, "texCoord")) {
+            if(!readInt(transTexCoord, slot.texCoord)) log::get().write(platform::LogLevel::Warning,
+                     "[glTF] warning: KHR_texture_transform.texCoord malformed; texCoord remained");
+        }
+        const glm::mat3 T = [&] {
+            glm::mat3 m{1.0f};
+            m[2] = glm::vec3(offset, 1.0f);
+            return m;
+        }();
+        // KHR_texture_transform defines rotation counter-clockwise in a
+        // V-up texture space, while glTF UVs are top-down. Applying the
+        // positive-angle matrix to those UVs mirrors the rotation; negate it.
+        const glm::mat3 R = glm::mat3(
+            glm::rotate(glm::mat4(1.0f), -rotation, glm::vec3(0.0f, 0.0f, 1.0f)));
+        const glm::mat3 S = glm::mat3(
+            glm::scale(glm::mat4(1.0f), glm::vec3(scale, 1.0f)));
+        slot.transform = T * R * S;
     }
     return slot;
 }
@@ -723,19 +832,24 @@ void parseMaterial(const tg3_model& model, const tg3_material& src,
 
     using S = resource::MaterialTextureSlot;
     out.slots[size_t(S::BaseColor)] =
-        parseTextureSlot(pbr.base_color_texture.index, pbr.base_color_texture.tex_coord,
+        parseTextureSlot(pbr.base_color_texture.ext, pbr.base_color_texture.index, 
+                         pbr.base_color_texture.tex_coord,
                          model.textures_count);
     out.slots[size_t(S::MetallicRoughness)] =
-        parseTextureSlot(pbr.metallic_roughness_texture.index, pbr.metallic_roughness_texture.tex_coord,
+        parseTextureSlot(pbr.metallic_roughness_texture.ext, pbr.metallic_roughness_texture.index,
+                         pbr.metallic_roughness_texture.tex_coord,
                          model.textures_count);
     out.slots[size_t(S::Normal)] =
-        parseTextureSlot(src.normal_texture.index, src.normal_texture.tex_coord,
+        parseTextureSlot(src.normal_texture.ext, src.normal_texture.index, 
+                         src.normal_texture.tex_coord,
                          model.textures_count);
     out.slots[size_t(S::Occlusion)] =
-        parseTextureSlot(src.occlusion_texture.index, src.occlusion_texture.tex_coord,
+        parseTextureSlot(src.occlusion_texture.ext, src.occlusion_texture.index, 
+                         src.occlusion_texture.tex_coord,
                          model.textures_count);
     out.slots[size_t(S::Emissive)] =
-        parseTextureSlot(src.emissive_texture.index, src.emissive_texture.tex_coord,
+        parseTextureSlot(src.emissive_texture.ext, src.emissive_texture.index, 
+                         src.emissive_texture.tex_coord,
                          model.textures_count);
 }
 
@@ -921,7 +1035,7 @@ GltfScene GltfSceneImporter::load(const std::string& modelPath) {
     tg3_parse_options options;
     tg3_parse_options_init(&options);
     options.images_as_is = 1;       // pixels stay encoded; TextureImporter decodes on demand
-    options.skip_extras_values = 1; // don't materialize extras/extension values
+    options.skip_extras_values = 0;
     options.parse_float32 = 1;      // glTF geometry values are single-precision
 
     const tg3_error_code result = tg3_parse_file(model.get(), errors.get(),

@@ -36,6 +36,9 @@ inline constexpr size_t kMaterialSlotCount = static_cast<size_t>(MaterialTexture
 struct TextureSlot {
     int32_t  texture  = -1;   // index into GltfScene::textures; -1 = none
     uint32_t texCoord = 0;    // UV set index (TEXCOORD_${texCoord})
+
+    glm::mat3 transform{1.0f};
+    bool hasTransform = false;
 };
 
 // glTF material: factors plus per-slot texture references.

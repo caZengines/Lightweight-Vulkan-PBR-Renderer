@@ -35,14 +35,14 @@ DemoScene::DemoScene(const Config& config, scene::Scene& scene)
 
 void DemoScene::build(const Sampler& albedoSampler, const Sampler& normalSampler,
                       resource::AssetLibrary& assets, resource::ResourceRegistry& registry,
-                      resource::UploadQueue& queue, render::MaterialRegistry& materials) {
+                      resource::UploadQueue& queue, render::MaterialRegistry& materials, VmaAllocator alloc) {
 
-    buildglTFdemo(albedoSampler, normalSampler, assets, registry, queue, materials);
+    buildglTFdemo(albedoSampler, normalSampler, assets, registry, queue, materials, alloc);
 }
 
 void DemoScene::buildglTFdemo(const Sampler& albedoSampler, const Sampler& normalSampler,
-                         resource::AssetLibrary& assets, resource::ResourceRegistry& registry,
-                         resource::UploadQueue& queue, render::MaterialRegistry& materials) {
+                              resource::AssetLibrary& assets, resource::ResourceRegistry& registry,
+                              resource::UploadQueue& queue, render::MaterialRegistry& materials, VmaAllocator alloc) {
     // --- glTF scene: one SceneObject per primitive, one Material per glTF
     // material. Geometry is imported in local space with the node hierarchy
     // collapsed into GltfPrimitive::world; that matrix rides in the (single)
@@ -57,7 +57,7 @@ void DemoScene::buildglTFdemo(const Sampler& albedoSampler, const Sampler& norma
     materialsByIndex.emplace_back(&materials.create(
         render::Material::SlotHandles{},
         resource::MaterialData{},
-        albedoSampler, normalSampler, registry));
+        albedoSampler, normalSampler, registry, alloc));
     for (const resource::MaterialData& data : imported.materials) {
         // Slot handles are gathered in a loop over the same enum the shader
         // indexes its arrays with.
@@ -68,10 +68,10 @@ void DemoScene::buildglTFdemo(const Sampler& albedoSampler, const Sampler& norma
                                                assets);
         }
         materialsByIndex.emplace_back(&materials.create(
-            std::move(handles), data, albedoSampler, normalSampler, registry));
+            std::move(handles), data, albedoSampler, normalSampler, registry, alloc));
     }
 
-    glm::mat4 placement = glm::scale(glm::mat4(1.0f), glm::vec3(.1f, .1f, .1f));
+    glm::mat4 placement = glm::scale(glm::mat4(1.0f), glm::vec3(1.f, 1.f, 1.f));
 
     size_t totalVertices = 0;
     for (size_t i = 0; i < imported.primitives.size(); ++i) {

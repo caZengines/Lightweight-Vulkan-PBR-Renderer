@@ -35,7 +35,8 @@ public:
                                    const resource::MaterialData& data,
                                    const Sampler& texSampler,
                                    const Sampler& norSampler,
-                                   const resource::ResourceRegistry& registry);
+                                   const resource::ResourceRegistry& registry, 
+                                   VmaAllocator alloc);
 
     // Throws std::out_of_range when no material has this id.
     [[nodiscard]] Material&       get(MaterialId id);

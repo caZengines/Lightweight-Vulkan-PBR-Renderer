@@ -2,6 +2,7 @@
 import common;
 import brdf;
 import material_common;
+import material_extension;
 import material_uv;
 
 struct VertexInput {
@@ -83,22 +84,30 @@ float4 fragMain(VertexOutput inVert) : SV_Target {
     // === MATERIAL PROPERTY SAMPLING ===
     // Sample base color texture and apply material color factor
     float4 baseColor;
-    float2 baseColorUv = selectUv(kBaseColorUvSet, inVert.UV0, inVert.UV1);
+    float2 baseColorUv = applyTextureTransform(
+        kBaseColorSlot, selectUv(kBaseColorUvSet, inVert.UV0, inVert.UV1));
     baseColor = maps[kBaseColorSlot].Sample(samplers[kBaseColorSlot], baseColorUv) * material.baseColorFactor;
 
     // Sample metallic-roughness texture (metallic=B channel, roughness=G channel)
-    float2 metallicRoughness = maps[kMetallicRoughnessSlot].Sample(samplers[kMetallicRoughnessSlot], inVert.UV0).bg;
+    float2 metallicRoughnessUv = applyTextureTransform(
+        kMetallicRoughnessSlot, selectUv(kMetallicRoughnessUvSet, inVert.UV0, inVert.UV1));
+    float2 metallicRoughness = maps[kMetallicRoughnessSlot].Sample(samplers[kMetallicRoughnessSlot], metallicRoughnessUv).bg;
     float metallic = metallicRoughness.x * material.metallicFactor;
     float roughness = metallicRoughness.y * material.roughnessFactor;
 
     // Sample ambient occlusion (typically stored in red channel)
-    float ao = maps[kOcclusionSlot].Sample(samplers[kOcclusionSlot], inVert.UV0).r;
+    float2 occlusionUv = applyTextureTransform(
+        kOcclusionSlot, selectUv(kOcclusionUvSet, inVert.UV0, inVert.UV1));
+    float ao = maps[kOcclusionSlot].Sample(samplers[kOcclusionSlot], occlusionUv).r;
     ao = lerp(1.0, ao, material.occlusionStrength);
     // Sample emissive texture for self-illuminating materials
-    float3 emissive = maps[kEmissiveSlot].Sample(samplers[kEmissiveSlot], inVert.UV0).rgb;
+    float2 emissiveUv = applyTextureTransform(
+        kEmissiveSlot, selectUv(kEmissiveUvSet, inVert.UV0, inVert.UV1));
+    float3 emissive = maps[kEmissiveSlot].Sample(samplers[kEmissiveSlot], emissiveUv).rgb;
 
     float3 N;
-    float2 normalUv = selectUv(kNormalUvSet, inVert.UV0, inVert.UV1);
+    float2 normalUv = applyTextureTransform(
+        kNormalSlot, selectUv(kNormalUvSet, inVert.UV0, inVert.UV1));
     float3 tn = maps[kNormalSlot].Sample(samplers[kNormalSlot], normalUv).rgb;
     tn.xyz = tn.xyz * 2 - 1.0;
     tn.xy = tn.xy * material.normalScale;
