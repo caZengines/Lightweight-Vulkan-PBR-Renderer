@@ -52,7 +52,7 @@ function(add_slang_shaders TARGET SOURCE OUT)
     get_filename_component(SOURCE_ABS "${SOURCE}" ABSOLUTE)
     get_filename_component(OUT_ABS "${OUT}" ABSOLUTE)
 
-    add_custom_command(OUTPUT ${OUT}
+    add_custom_command(OUTPUT ${OUT_ABS}
         COMMAND ${SLANGC_COMPILER} -std 2026 ${SOURCE_ABS} -target spirv -profile spirv_1_4
                 -emit-spirv-directly -fvk-use-entrypoint-name
                 -I ${CMAKE_CURRENT_SOURCE_DIR}/shaders/modules
@@ -60,7 +60,7 @@ function(add_slang_shaders TARGET SOURCE OUT)
         DEPENDS ${SOURCE} ${SHADER_DEPENDS}
         COMMENT "Compiling Slang shader ${SOURCE}"
         VERBATIM)
-    add_custom_target(${TARGET} ALL DEPENDS ${OUT})
+    add_custom_target(${TARGET} ALL DEPENDS ${OUT_ABS})
     add_dependencies(main ${TARGET})
 endfunction()
 
@@ -70,6 +70,7 @@ add_slang_shaders(CompileComputeShaders shaders/compute/compute.slang  shaders/c
 
 target_compile_definitions(main 
     PUBLIC SPIRV_REFLECT_USE_SYSTEM_SPIRV_H
+    PRIVATE VULKAN_HPP_HANDLE_ERROR_OUT_OF_DATE_AS_SUCCESS 
 )
 
 set_target_properties(main PROPERTIES 

@@ -120,7 +120,7 @@ Layer 0  rhi/        Vulkan 封装：设备/交换链/VMA/描述符/命令池   
 |---|---|
 | `render::Renderer` | **仅帧编排**：`beginFrame() → record(ctx, items) → endFrame(ctx)`；持 `Dependencies` 聚合；swapchain 重建；内嵌 `PresentTimingController` |
 | `render::FrameResources` | 每帧轮转状态属主：UBO×2、Set0、命令缓冲、binary+timeline 同步；`kMaxFramesInFlight = 2` |
-| `render::RenderItem` | 场景↔渲染契约：扁平 POD（MeshGPU\*、Material\*、InstanceBuffer\*、firstInstance、instanceCount），无 Vulkan 类型 |
+| `render::RenderItem` | 场景↔渲染契约：扁平 POD（MeshGPU\*、Material\*、InstanceBuffer\*、firstInstance、instanceCount、worldCenter），无 Vulkan 类型；blend 材质由场景按实例拆分（instanceCount=1）供 renderer 深度排序 |
 | `render::Material` | 材质数据 + Set1 的两个**数组值**（maps/samplers，按 `MaterialTextureSlot` 索引）+ push constant 块；不拥有 set（持 id + 裸句柄）；只能由 `MaterialRegistry` 创建 |
 | `render::MaterialRegistry` | 材质唯一属主：按创建序分配稠密 `MaterialId`（从 0 递增），材质指针终身稳定；不持有 Set1（组合根分配后经 `attachSet` 挂上） |
 | `render::MaterialPipelineKey` | 材质 UV 变体键：`MaterialUvSlot` 位掩码 + `makeMaterialPipelineKey()`（`Material` 构造时计算）+ `uvSetFromKey()`；与 `GraphicsPipelineSpec` 的特化常量共同选择光栅管线变体 |
@@ -139,8 +139,8 @@ Layer 0  rhi/        Vulkan 封装：设备/交换链/VMA/描述符/命令池   
 ### scene/
 | 模块 | 职责 / 契约 |
 |---|---|
-| `scene::Scene` | 对象列表属主；`collectRenderItems()` 直产 `std::span<const RenderItem>`（dirty 缓存，帧间零分配） |
-| `scene::SceneObject` | 纯数据可绘制体：mesh 句柄（保活）+ `Material*` + `Transform` + 本地实例数组；`setInstances()` 合成 world 矩阵并经 UploadQueue 上传 |
+| `scene::Scene` | 对象列表属主；`collectRenderItems()` 直产 `std::span<const RenderItem>`（dirty 缓存，帧间零分配；opaque 一对象一 item，blend 一实例一 item）；`invalidateItems()` 标记缓存失效 |
+| `scene::SceneObject` | 纯数据可绘制体：mesh 句柄（保活）+ `Material*` + `Transform` + 本地实例数组 + 每实例世界 AABB 中心（`setInstances()` 与 world 矩阵一起快照；local 中心来自 `GltfPrimitive::aabbCenter`）；`setInstances()` 合成 world 矩阵并经 UploadQueue 上传 |
 | `scene::Transform` | TRS + `toMatrix()`；`worldMatrix()` dirty 懒缓存 |
 | `scene::Camera` | 球坐标相机纯数学（orbit/move/zoom/view/projection），自带投影参数 |
 | `scene::CameraManager` | 相机列表属主（deque，add 不失效引用）+ 活动索引 + 命名 |
@@ -233,7 +233,7 @@ pollEvents → input.poll → actions_.update(input) → CameraController::updat
 - ⏳ **Phase 6 工程纪律**：CMake 拆 5 个静态库（把依赖方向变成编译期约束）、显式源文件列表、`VULKAN_HPP_*` 宏收敛到单一公共头。
 - ⏳ **粒子系统替换**：当前实现是测试设施（见 §5.4），不保证 API 稳定。
 - 🎯 长期路线：`docs/future-architecture.md`（RT opt-in 模式、shader 模块化、热重载），最终形态为纯路径追踪离线渲染器。
-- 已知债务：`rhi/present/swapchain` 直接依赖 `render::RenderSettings`（层次回边，应改为 rhi 自己的小型 settings 结构）；`Material` 仍直接持 GPU set（未来应只描述数据）；`SceneObject::setTransform()` 之后需重新 `setInstances()` 才会更新实例矩阵；粒子 dt 在 `ComputePass` 内用静态时钟计算（临时做法，应改由渲染循环传入）；随机种子目前可复现（`mt19937(1337)`），引入物理/路径追踪时保持固定种子。
+- 已知债务：`rhi/present/swapchain` 直接依赖 `render::RenderSettings`（层次回边，应改为 rhi 自己的小型 settings 结构）；`Material` 仍直接持 GPU set（未来应只描述数据）；`SceneObject::setTransform()` 之后需重新 `setInstances()`（并对已加入场景的对象调用 `Scene::invalidateItems()`）才会更新实例矩阵与排序中心；粒子 dt 在 `ComputePass` 内用静态时钟计算（临时做法，应改由渲染循环传入）；随机种子目前可复现（`mt19937(1337)`），引入物理/路径追踪时保持固定种子。
 
 ## 9. 排错速查
 

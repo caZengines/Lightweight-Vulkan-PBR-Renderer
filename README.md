@@ -39,6 +39,8 @@ the accumulated presentation error instead of the raw `1/targetFPS` period, and/
 `vkGetPastPresentationTimingEXT` to correct the CPU pacer (`Renderer::PresentTimingController`
 / `Renderer::paceBeforeSubmit`).
 
+3.GltfPrimitive needs record local AABB_min and AABB_max for convenienting for intersection of rays in the future.
+
 ---
 
 ### Introduction

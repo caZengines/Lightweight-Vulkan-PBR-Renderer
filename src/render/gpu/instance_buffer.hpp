@@ -22,6 +22,8 @@ public:
 
     InstanceBuffer(const InstanceBuffer&) = delete;
     InstanceBuffer& operator=(const InstanceBuffer&) = delete;
+    InstanceBuffer(InstanceBuffer&&) = default;
+    InstanceBuffer& operator=(InstanceBuffer&&) = default;
 
     [[nodiscard]] VkBuffer handle() const noexcept { return buffer_.getHandle(); }
     [[nodiscard]] uint32_t count() const noexcept { return count_; }
