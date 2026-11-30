@@ -12,6 +12,7 @@
 #include <cstring>
 #include <filesystem>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -36,8 +37,8 @@
 //     indices, non-indexed primitives, sparse accessors
 //
 // Not supported: Draco compression, morph targets, skins/animations,
-// KHR_materials_* extensions (rendered with the base metallic-roughness
-// model), data URIs — all warned and skipped. UVs are glTF-native (V
+// KHR_materials_* extensions (except clearcoat)
+// , data URIs — all warned and skipped. UVs are glTF-native (V
 // top-down, unflipped — see header). The vertex pipeline bakes tangents from
 // the file when present; otherwise MeshData::postProcess computes them from
 // TEXCOORD_0.
@@ -751,6 +752,50 @@ resource::AlphaMode parseAlphaMode(tg3_str alphaMode) {
     return resource::AlphaMode::Opaque;
 }
 
+void applyTextureTransform(const tg3_value* texTransform, resource::TextureSlot& slot) {
+    if(!texTransform) return;
+    glm::vec2 offset(0.0f, 0.0f);
+    glm::vec2 scale (1.0f, 1.0f);
+    float     rotation = 0.0f;
+    slot.hasTransform = true;
+    if(const tg3_value* v = findMember(texTransform, "offset")) {
+        double tmp[2]{};
+        if(readNumber(v, tmp, 2)) offset = glm::vec2(tmp[0], tmp[1]);
+        else log::get().write(platform::LogLevel::Warning,
+                 "[glTF] warning: KHR_texture_transform.offset malformed; using (0.0,0.0)");
+    }
+    if(const tg3_value* v = findMember(texTransform, "scale")) {
+        double tmp[2]{1.0f, 1.0f};
+        if(readNumber(v, tmp, 2)) scale = glm::vec2(tmp[0], tmp[1]);
+        else log::get().write(platform::LogLevel::Warning,
+                     "[glTF] warning: KHR_texture_transform.scale malformed; using (1.0,1.0)");
+
+    }
+    if(const tg3_value* v = findMember(texTransform, "rotation")) {
+        double tmp[1]{0.0f};
+        if(readNumber(v, tmp, 1)) rotation = static_cast<float>(tmp[0]);
+        else log::get().write(platform::LogLevel::Warning,
+                 "[glTF] warning: KHR_texture_transform.rotation malformed; using 0.0");
+    }
+    if(const tg3_value* transTexCoord = findMember(texTransform, "texCoord")) {
+        if(!readInt(transTexCoord, slot.texCoord)) log::get().write(platform::LogLevel::Warning,
+                 "[glTF] warning: KHR_texture_transform.texCoord malformed; texCoord remained");
+    }
+    const glm::mat3 T = [&] {
+        glm::mat3 m{1.0f};
+        m[2] = glm::vec3(offset, 1.0f);
+        return m;
+    }();
+    // KHR_texture_transform defines rotation counter-clockwise in a
+    // V-up texture space, while glTF UVs are top-down. Applying the
+    // positive-angle matrix to those UVs mirrors the rotation; negate it.
+    const glm::mat3 R = glm::mat3(
+        glm::rotate(glm::mat4(1.0f), -rotation, glm::vec3(0.0f, 0.0f, 1.0f)));
+    const glm::mat3 S = glm::mat3(
+        glm::scale(glm::mat4(1.0f), glm::vec3(scale, 1.0f)));
+    slot.transform = T * R * S;
+}
+
 // Reads one texture reference. An out-of-range index disables the slot
 // instead of failing the whole model. (Normal/occlusion texture infos are
 // distinct glTF structs with the same leading fields, so scalars in.)
@@ -767,49 +812,68 @@ resource::TextureSlot parseTextureSlot(const tg3_extras_ext& ext, int32_t textur
             return slot;
         }
     }
-    if(const auto textTransform = findExtension(ext, "KHR_texture_transform")) {
-        glm::vec2 offset(0.0f, 0.0f);
-        glm::vec2 scale (1.0f, 1.0f);
-        float     rotation = 0.0f;
-        slot.hasTransform = true;
-        if(const tg3_value* v = findMember(textTransform, "offset")) {
-            double tmp[2]{};
-            if(readNumber(v, tmp, 2)) offset = glm::vec2(tmp[0], tmp[1]);
-            else log::get().write(platform::LogLevel::Warning,
-                     "[glTF] warning: KHR_texture_transform.offset malformed; using (0.0,0.0)");
-        }
-        if(const tg3_value* v = findMember(textTransform, "scale")) {
-            double tmp[2]{1.0f, 1.0f};
-            if(readNumber(v, tmp, 2)) scale = glm::vec2(tmp[0], tmp[1]);
-            else log::get().write(platform::LogLevel::Warning,
-                     "[glTF] warning: KHR_texture_transform.scale malformed; using (1.0,1.0)");
+    applyTextureTransform(findExtension(ext, "KHR_texture_transform"), slot);
+    return slot;
+}
 
+resource::TextureSlot parseTextureInfo(const tg3_model& model, const tg3_value* info) {
+    resource::TextureSlot slot;
+    if (!info) return slot;
+
+    int32_t  textureIndex = -1;
+    uint32_t texCoord = 0;
+
+    uint32_t tmp = 0;
+    if(readInt(findMember(info, "index"), tmp)) textureIndex = static_cast<int32_t>(tmp);
+    if(readInt(findMember(info, "texCoord"), tmp)) texCoord = tmp;
+
+    if (textureIndex >= 0) {
+        if (static_cast<uint32_t>(textureIndex) < model.textures_count) {
+            slot.texture  = textureIndex;
+            slot.texCoord = texCoord > 0 ? static_cast<uint32_t>(texCoord) : 0u;
+        } else {
+            log::get().write(platform::LogLevel::Warning,
+                "[glTF] warning: material texture index out of range; slot disabled");
+            return slot;
         }
-        if(const tg3_value* v = findMember(textTransform, "rotation")) {
-            double tmp[1]{0.0f};
-            if(readNumber(v, tmp, 1)) rotation = static_cast<float>(tmp[0]);
-            else log::get().write(platform::LogLevel::Warning,
-                     "[glTF] warning: KHR_texture_transform.rotation malformed; using 0.0");
-        }
-        if(const tg3_value* transTexCoord = findMember(textTransform, "texCoord")) {
-            if(!readInt(transTexCoord, slot.texCoord)) log::get().write(platform::LogLevel::Warning,
-                     "[glTF] warning: KHR_texture_transform.texCoord malformed; texCoord remained");
-        }
-        const glm::mat3 T = [&] {
-            glm::mat3 m{1.0f};
-            m[2] = glm::vec3(offset, 1.0f);
-            return m;
-        }();
-        // KHR_texture_transform defines rotation counter-clockwise in a
-        // V-up texture space, while glTF UVs are top-down. Applying the
-        // positive-angle matrix to those UVs mirrors the rotation; negate it.
-        const glm::mat3 R = glm::mat3(
-            glm::rotate(glm::mat4(1.0f), -rotation, glm::vec3(0.0f, 0.0f, 1.0f)));
-        const glm::mat3 S = glm::mat3(
-            glm::scale(glm::mat4(1.0f), glm::vec3(scale, 1.0f)));
-        slot.transform = T * R * S;
+    }
+    const tg3_value* extensions = findMember(info, "extensions");
+    if (extensions) {
+        applyTextureTransform(findMember(extensions, "KHR_texture_transform"), slot);
     }
     return slot;
+}
+
+std::optional<resource::ClearcoatData> parseClearcoat(const tg3_model& model, const tg3_material& src) {
+    const tg3_value* ext = findExtension(src.ext, "KHR_materials_clearcoat");
+    if(!ext) return std::nullopt;
+
+    resource::ClearcoatData cc{};
+    if(const auto* v = findMember(ext, "clearcoatFactor")) {
+        double tmp[1]{};
+        if(readNumber(v, tmp, 1)) cc.factor = tmp[0];
+    }
+    if(const auto* v = findMember(ext, "clearcoatRoughnessFactor")) {
+        double tmp[1]{};
+        if(readNumber(v, tmp, 1)) cc.roughness = tmp[0];
+    }
+    cc.slots[size_t(resource::ClearcoatTextureSlot::Base)] =
+        parseTextureInfo(model, findMember(ext, "clearcoatTexture"));
+    cc.slots[size_t(resource::ClearcoatTextureSlot::Roughness)] =
+        parseTextureInfo(model, findMember(ext, "clearcoatRoughnessTexture"));
+
+    const tg3_value* normal = findMember(ext, "clearcoatNormalTexture");
+    cc.slots[size_t(resource::ClearcoatTextureSlot::Normal)] =
+        parseTextureInfo(model, normal);
+
+    if(normal) {
+        if(const auto* v = findMember(normal, "scale")) {
+            double tmp[1]{1.0};
+            if(readNumber(v, tmp, 1)) cc.normalScale = static_cast<float>(tmp[0]);
+        }
+    }
+
+    return cc;
 }
 
 void parseMaterial(const tg3_model& model, const tg3_material& src,
@@ -851,6 +915,9 @@ void parseMaterial(const tg3_model& model, const tg3_material& src,
         parseTextureSlot(src.emissive_texture.ext, src.emissive_texture.index, 
                          src.emissive_texture.tex_coord,
                          model.textures_count);
+    if(const auto clearcoat = parseClearcoat(model, src)) {
+        out.extensions = std::make_unique<resource::MaterialExtensionData>(clearcoat);
+    }
 }
 
 // glTF image URIs may carry percent escapes (%20 for a space).
@@ -1099,11 +1166,15 @@ GltfScene GltfSceneImporter::load(const std::string& modelPath) {
 
     // --- textures referenced by any material slot ---
     std::vector<bool> referenced(model->textures_count, false);
+    auto markSlot = [&](const resource::TextureSlot& slot) {
+        if (slot.texture >= 0) {
+            referenced[static_cast<size_t>(slot.texture)] = true;
+        }
+    };
     for (const resource::MaterialData& mat : scene.materials) {
-        for (const resource::TextureSlot& slot : mat.slots) {
-            if (slot.texture >= 0) {
-                referenced[static_cast<size_t>(slot.texture)] = true;
-            }
+        for (const resource::TextureSlot& slot : mat.slots) markSlot(slot);
+        if(mat.extensions && mat.extensions->clearcoat) {
+            for(const auto& slot : mat.extensions->clearcoat->slots) markSlot(slot);
         }
     }
     const std::filesystem::path gltfDir =
@@ -1122,6 +1193,7 @@ GltfScene GltfSceneImporter::load(const std::string& modelPath) {
     for (uint32_t e = 0; e < model->extensions_used_count; ++e) {
         const tg3_str ext = model->extensions_used[e];
         if (ext.len > 14 && std::memcmp(ext.data, "KHR_materials_", 14) == 0) {
+            if(std::memcmp(ext.data, "KHR_materials_clearcoat", 23) == 0) continue;
             if (!ignoredExtensions.empty()) ignoredExtensions += ", ";
             ignoredExtensions += toString(ext);
         }

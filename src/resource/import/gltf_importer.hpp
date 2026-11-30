@@ -2,6 +2,8 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -30,6 +32,13 @@ enum class MaterialTextureSlot : uint32_t {
     Count,
 };
 
+enum class ClearcoatTextureSlot : uint32_t {
+    Base = 0,       // clearcoatTexture
+    Roughness,      // clearcoatRoughnessTexture
+    Normal,         // clearcoatNormalTexture
+    Count,
+};
+
 inline constexpr size_t kMaterialSlotCount = static_cast<size_t>(MaterialTextureSlot::Count);
 
 // One texture reference inside a material.
@@ -41,18 +50,32 @@ struct TextureSlot {
     bool hasTransform = false;
 };
 
+// KHR_material_clearcoat
+struct ClearcoatData {
+    float factor{0.0f};
+    float roughness{0.0f};
+    float normalScale{1.0f};
+    std::array<TextureSlot, static_cast<size_t>(ClearcoatTextureSlot::Count)> slots{};
+};
+
+// glTF extension material
+struct MaterialExtensionData {
+    std::optional<ClearcoatData> clearcoat{};
+};
+
 // glTF material: factors plus per-slot texture references.
 struct MaterialData {
     glm::vec4 baseColorFactor{1.0f};
-    float     metallic  = 1.0f;
-    float     roughness = 1.0f;
+    float     metallic{1.0f};
+    float     roughness{1.0f};
     glm::vec3 emissiveFactor{0.0f};
-    float     normalScale       = 1.0f;
-    float     occlusionStrength = 1.0f;
-    float     alphaCutoff       = 0.5f;
+    float     normalScale{1.0f};
+    float     occlusionStrength{1.0f};
+    float     alphaCutoff{0.5f};
     AlphaMode alphaMode         = AlphaMode::Opaque;
     bool      doubleSided       = false;
-    std::array<TextureSlot, size_t(MaterialTextureSlot::Count)> slots;
+    std::array<TextureSlot, static_cast<size_t>(MaterialTextureSlot::Count)> slots{};
+    std::unique_ptr<MaterialExtensionData> extensions{nullptr};
 };
 
 // glTF sampler filter/wrap enum values, passed through verbatim (the sampler
