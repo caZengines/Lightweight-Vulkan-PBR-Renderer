@@ -29,6 +29,7 @@ public struct PushConstants {
     public float alphaMaskCutoff; // Alpha cutoff threshold
     public float clearcoatFactor; // KHR_materials_clearcoat
     public float clearcoatRoughness;
+    public float clearcoatNormalScale;
     public uint flags; // Material properites
 };
 [[vk::push_constant]] public ConstantBuffer<PushConstants> material;

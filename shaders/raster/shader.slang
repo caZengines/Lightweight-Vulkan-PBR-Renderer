@@ -3,6 +3,7 @@ import common;
 import brdf;
 import material_common;
 import material_extension;
+import material_clearcoat;
 import material_uv;
 
 struct VertexInput {
@@ -114,6 +115,27 @@ float4 fragMain(VertexOutput inVert) : SV_Target {
     tn.z = sqrt(max(0.0, 1.0 - dot(tn.xy, tn.xy)));
     N = normalize(tn);
 
+    float ccFactor = material.clearcoatFactor;
+    float ccRoughness = material.clearcoatRoughness;
+    float3 Ncc = N;
+    if (kHasClearcoat != 0) {
+        float2 ccUv = applyClearcoatTextureTransform(
+            0, selectUv((material.flags >> 1) & 1, inVert.UV0, inVert.UV1));
+        ccFactor *= clearcoatMaps[0].Sample(clearcoatSamplers[0], ccUv).r;
+
+        float2 ccRoughUv = applyClearcoatTextureTransform(
+            1, selectUv((material.flags >> 2) & 1, inVert.UV0, inVert.UV1));
+        ccRoughness *= clearcoatMaps[1].Sample(clearcoatSamplers[1], ccRoughUv).g;
+
+        float2 ccNormalUv = applyClearcoatTextureTransform(
+            2, selectUv((material.flags >> 3) & 1, inVert.UV0, inVert.UV1));
+        float3 tncc = clearcoatMaps[2].Sample(clearcoatSamplers[2], ccNormalUv).rgb;
+        tncc = tncc * 2.0 - 1.0;
+        tncc.xy *= material.clearcoatNormalScale;
+        tncc.z = sqrt(max(0.0, 1.0 - dot(tncc.xy, tncc.xy)));
+        Ncc = normalize(tncc);
+    }
+
     // === PBR MATERIAL SETUP ===
     // Non-metals: low reflectance (~0.04), Metals: colored reflectance from base color
     float3 f0 = float3(0.04, 0.04, 0.04);
@@ -150,13 +172,33 @@ float4 fragMain(VertexOutput inVert) : SV_Target {
     float3 kS = F;
     float3 kD = float3(1.0, 1.0, 1.0) - kS;
     kD *= 1.0 - metallic;
+    float3 baseDiffuse = kD * diffuseBRDF(baseColor.rgb);
+    float3 baseSpecular = specular;
 
-    Lo += (kD * diffuseBRDF(baseColor.rgb) + specular) * radiance * NdotL;
+    // --- clearcoat ---
+    float NdotVcc = saturate(dot(Ncc, V));
+    float F_coat = saturate((0.04 + 0.96 * pow(1.0 - NdotVcc, 5.0)) * ccFactor);
+    float3 invF = float3(1.0 - F_coat);
+
+    float3 ccSpec = float3(0.0);
+    if (F_coat > 0.0) {
+        float NdotLcc = saturate(dot(Ncc, L));
+        float NdotHcc = saturate(dot(Ncc, H));
+        float Dcc = DistributionGGX(NdotHcc, ccRoughness);
+        float Gcc = GeometrySmith(NdotVcc, NdotLcc, ccRoughness);
+        ccSpec = (Dcc * Gcc * F_coat) / (4.0 * NdotVcc * NdotLcc + 0.0001)
+           * radiance * NdotLcc;
+    }
+
+    float3 baseLo = (baseDiffuse + baseSpecular) * invF * radiance * NdotL;
+    Lo = baseLo + ccSpec;
 
     // Add simple ambient lighting (should be replaced with IBL in production)
-    float3 ambient = float3(0.03, 0.03, 0.03) * baseColor.rgb * ao;
+    float3 ambient = float3(0.03) * baseColor.rgb * ao * invF;
+    float3 ccAmbient = float3(0.03) * F_coat * ao;
 
-    float3 color = emissive * material.emissiveFactor.rgb + Lo + ambient;
+    float3 emission = emissive * material.emissiveFactor.rgb * invF;
+    float3 color =emission + Lo + ambient + ccAmbient;
 
     // === HDR TONE MAPPING AND GAMMA CORRECTION ===
     // Apply Reinhard tone mapping to compress HDR values to [0,1] range
