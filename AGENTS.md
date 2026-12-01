@@ -3,7 +3,8 @@
 > 本文件是仓库的活地图与硬性规则，供 AI 代理在动手前快速定位、避免踩坑。代码与本文冲突时以 `src/` 为准。
 >
 > 历史设计记录见 `docs/`：`pipeline-descriptor-refactor-plan.md`（描述符/管线重构，主体已落地）、
-> `light-system-plan.md`（多光源，未实施）、`future-architecture.md`（RT 模式 / shader 模块化 / 热重载，未实施）。
+> `light-system-plan.md`（多光源，未实施）、`future-architecture.md`（RT 模式 / shader 模块化 / 热重载，未实施）、
+> `skybox-runtime-plan.md`（skybox + runtime 控制面，未实施；**§11 是 ImGui 接入的跨阶段约束**，动渲染录制路径前先读）。
 
 ## 1. 项目定位
 

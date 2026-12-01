@@ -7,6 +7,7 @@
 namespace render {
 
 Material& MaterialRegistry::create(Material::SlotHandles handles,
+                                   Material::ClearcoatHandles clearcoatHandles,
                                    const resource::MaterialData& data,
                                    const Sampler& texSampler,
                                    const Sampler& norSampler,
@@ -16,7 +17,8 @@ Material& MaterialRegistry::create(Material::SlotHandles handles,
     // The Material constructor is private to the registry, so make_unique cannot
     // be used here.
     materials_.emplace_back(std::unique_ptr<Material>{
-        new Material(id, std::move(handles), data, texSampler, norSampler, registry, alloc)});
+        new Material(id, std::move(handles), std::move(clearcoatHandles),
+                     data, texSampler, norSampler, registry, alloc)});
     return *materials_.back();
 }
 

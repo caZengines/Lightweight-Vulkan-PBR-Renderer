@@ -62,6 +62,14 @@ private:
         resource::MaterialTextureSlot slot,
         resource::AssetLibrary& assets) const;
 
+    // Resolves one texture reference independently of the base slot enum.
+    // srgb selects the color-space format; clearcoat maps are always linear.
+    [[nodiscard]] resource::AssetHandle resolveTexture(
+        const resource::GltfScene& imported,
+        const resource::TextureSlot& slot,
+        bool srgb,
+        resource::AssetLibrary& assets) const;
+
     const Config& config_;
     scene::Scene& scene_;
 

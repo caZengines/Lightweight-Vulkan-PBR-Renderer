@@ -1193,7 +1193,7 @@ GltfScene GltfSceneImporter::load(const std::string& modelPath) {
     for (uint32_t e = 0; e < model->extensions_used_count; ++e) {
         const tg3_str ext = model->extensions_used[e];
         if (ext.len > 14 && std::memcmp(ext.data, "KHR_materials_", 14) == 0) {
-            if(std::memcmp(ext.data, "KHR_materials_clearcoat", 23) == 0) continue;
+            if (toString(ext) == "KHR_materials_clearcoat") continue;
             if (!ignoredExtensions.empty()) ignoredExtensions += ", ";
             ignoredExtensions += toString(ext);
         }

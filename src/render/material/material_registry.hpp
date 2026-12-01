@@ -32,6 +32,7 @@ public:
     // Creates a material and assigns it the next id. Arguments are forwarded to
     // the Material constructor.
     [[nodiscard]] Material& create(Material::SlotHandles handles,
+                                   Material::ClearcoatHandles clearcoatHandles,
                                    const resource::MaterialData& data,
                                    const Sampler& texSampler,
                                    const Sampler& norSampler,

@@ -25,7 +25,9 @@ inline const std::array<std::pair<MaterialUvSlot, resource::MaterialTextureSlot>
 
 inline constexpr size_t kMaterialUVSlotCount = static_cast<size_t>(MaterialUvSlot::Count);
 inline constexpr size_t kTextureTransformBit = (1 << static_cast<size_t>(MaterialUvSlot::Transform));
-inline constexpr size_t kMaterialPipelineVariantCount = (1 << static_cast<size_t>(MaterialUvSlot::Count));
+// Bit 6 is not a UV-set bit: it selects the clearcoat shader branch.
+inline constexpr size_t kClearcoatBit = (1 << 6);
+inline constexpr size_t kMaterialPipelineVariantCount = (1 << 7);
 using MaterialPipelineKey = uint32_t;
 
 [[nodiscard]] MaterialPipelineKey makeMaterialPipelineKey(

@@ -56,6 +56,7 @@ void DemoScene::buildglTFdemo(const Sampler& albedoSampler, const Sampler& norma
     materialsByIndex.reserve(imported.materials.size() + 1);
     materialsByIndex.emplace_back(&materials.create(
         render::Material::SlotHandles{},
+        render::Material::ClearcoatHandles{},
         resource::MaterialData{},
         albedoSampler, normalSampler, registry, alloc));
     for (const resource::MaterialData& data : imported.materials) {
@@ -67,8 +68,20 @@ void DemoScene::buildglTFdemo(const Sampler& albedoSampler, const Sampler& norma
                                                static_cast<resource::MaterialTextureSlot>(slot),
                                                assets);
         }
+
+        render::Material::ClearcoatHandles clearcoatHandles{};
+        if (data.extensions && data.extensions->clearcoat &&
+            data.extensions->clearcoat->factor > 0.0f) {
+            const resource::ClearcoatData& clearcoat = *data.extensions->clearcoat;
+            for (size_t slot = 0; slot < clearcoatHandles.size(); ++slot) {
+                clearcoatHandles[slot] =
+                    resolveTexture(imported, clearcoat.slots[slot], false, assets);
+            }
+        }
+
         materialsByIndex.emplace_back(&materials.create(
-            std::move(handles), data, albedoSampler, normalSampler, registry, alloc));
+            std::move(handles), std::move(clearcoatHandles), data,
+            albedoSampler, normalSampler, registry, alloc));
     }
 
     glm::mat4 placement = glm::scale(glm::mat4(1.0f), glm::vec3(1.f, 1.f, 1.f));
@@ -108,8 +121,18 @@ resource::AssetHandle DemoScene::resolveSlotTexture(
     const resource::MaterialData& material,
     resource::MaterialTextureSlot slot,
     resource::AssetLibrary& assets) const {
-    const resource::TextureSlot& textureSlot =
-        material.slots[static_cast<size_t>(slot)];
+    // Base color/emissive are colors (sRGB); the rest are data (linear).
+    const bool colorMap = slot == resource::MaterialTextureSlot::BaseColor ||
+                          slot == resource::MaterialTextureSlot::Emissive;
+    return resolveTexture(imported, material.slots[static_cast<size_t>(slot)],
+                          colorMap, assets);
+}
+
+resource::AssetHandle DemoScene::resolveTexture(
+    const resource::GltfScene& imported,
+    const resource::TextureSlot& textureSlot,
+    bool srgb,
+    resource::AssetLibrary& assets) const {
     if (textureSlot.texture < 0 ||
         static_cast<size_t>(textureSlot.texture) >= imported.textures.size()) {
         return {};  // Material maps an empty handle to its default texture.
@@ -120,11 +143,8 @@ resource::AssetHandle DemoScene::resolveSlotTexture(
         return {};
     }
 
-    // Base color/emissive are colors (sRGB); the rest are data (linear).
-    const bool colorMap = slot == resource::MaterialTextureSlot::BaseColor ||
-                          slot == resource::MaterialTextureSlot::Emissive;
-    const vk::Format format = colorMap ? vk::Format::eR8G8B8A8Srgb
-                                       : vk::Format::eR8G8B8A8Unorm;
+    const vk::Format format = srgb ? vk::Format::eR8G8B8A8Srgb
+                                   : vk::Format::eR8G8B8A8Unorm;
 
     if (!source.embedded) {
         return assets.loadImage(source.uri, format, vk::Filter::eLinear);

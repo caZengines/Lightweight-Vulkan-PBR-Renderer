@@ -356,6 +356,20 @@ void Renderer::createPipelines() {
                 "[renderer] specialization constant id=" + 
                 std::to_string(static_cast<uint32_t>(info.first)) + " OK");
         }
+
+        for (const uint32_t id : {static_cast<uint32_t>(MaterialUvSlot::Transform), 6u}) {
+            const auto it = std::ranges::find_if(constants, [id](const auto& c) {
+                return c.id == id;
+            });
+            if (it == constants.end()) {
+                throw std::runtime_error(
+                    "missing specialization constant id=" + std::to_string(id) +
+                    " in " + std::string(spirvPath_));
+            }
+            platform::LogLocator::get().write(
+                platform::LogLevel::Info,
+                "[renderer] specialization constant id=" + std::to_string(id) + " OK");
+        }
     }
     // just for test particle render, it should be cleared at a after time
     if(computePipeline_) {    
@@ -409,7 +423,7 @@ MaterialPipelineKey key, bool blend, const RenderTarget& target) {
     spec.depthWrite  = !blend;
     spec.blendEnable = blend;
 
-    spec.SpecializationConstants.reserve(kActiveMaterialUvSlots.size() +1);
+    spec.SpecializationConstants.reserve(kActiveMaterialUvSlots.size() + 2);
     std::string detail;
     for(size_t i = 0 ; i < kActiveMaterialUvSlots.size() ; ++i) {
         const auto& info = kActiveMaterialUvSlots[i];
@@ -423,11 +437,16 @@ MaterialPipelineKey key, bool blend, const RenderTarget& target) {
     spec.SpecializationConstants.emplace_back(
         SpecializationConstantValue{static_cast<uint32_t>(MaterialUvSlot::Transform), hasTransform});
 
+    const uint32_t hasClearcoat = (key & kClearcoatBit) ? 1u : 0u;
+    spec.SpecializationConstants.emplace_back(
+        SpecializationConstantValue{6u, hasClearcoat});
+
     slot = &graphicsPipelines_->get(*graphicsLayout_, spirvPath_, spec);
     platform::LogLocator::get().write(
         platform::LogLevel::Info,
         "[renderer] raster pipeline variant created: key=" + std::to_string(key) +
-        " (" + detail + ") " + (blend ? " blend" : " opaque"));
+        " (" + detail + ", cc=" + std::to_string(hasClearcoat) + ") " +
+        (blend ? " blend" : " opaque"));
     return slot;
 }
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "render/material/material_extension.hpp"
 #include "render/material/material_pipeline_key.hpp"
 #include "resource/asset/asset_handle.hpp"
 #include "resource/gpu/sampler.hpp"
@@ -34,7 +35,7 @@ class MaterialRegistry;
 
 struct PushConstantBlock {
     glm::vec4 baseColorFactor;            // RGB base color and alpha
-    alignas(16)glm::vec4 emissiveFactor;
+    glm::vec4 emissiveFactor;
     float metallicFactor;                 // How metallic the surface is
     float roughnessFactor;                // How rough the surface is
     float normalScale;
@@ -42,10 +43,12 @@ struct PushConstantBlock {
     float alphaMaskCutoff = 0.5f;         // Alpha threshold for masking
     float clearcoatFactor = 0.0f;
     float clearcoatRoughness = 1.0f;
+    float clearcoatNormalScale = 1.0f;
     uint32_t flags{};                     // Material properties
 };
-static_assert(sizeof(PushConstantBlock) == 64);
+static_assert(sizeof(PushConstantBlock) == 68);
 static_assert(offsetof(PushConstantBlock, emissiveFactor) == 16);
+static_assert(offsetof(PushConstantBlock, flags) == 64);
 
 // Owned by MaterialRegistry: copying is not allowed and the registry-assigned
 // id names the material in the draw list. Pointers and references stay stable
@@ -55,16 +58,19 @@ class Material {
         // One asset handle per glTF texture slot, indexed by MaterialTextureSlot.
         using SlotHandles = std::array<resource::AssetHandle, resource::kMaterialSlotCount>;
 
+        // clearcoatTexture, clearcoatRoughnessTexture, clearcoatNormalTexture.
+        using ClearcoatHandles = std::array<resource::AssetHandle, 3>;
+
         // kInvalidMaterialId until MaterialRegistry assigns the dense id.
         [[nodiscard]] MaterialId id() const noexcept { return id_; }
 
         Material(const Material&) = delete;
         Material& operator=(const Material&) = delete;
         Material(Material&&) = default;
+        ~Material();
 
-        // The two descriptor array values written into set 1
-        // (see shaders/raster/shader.slang): slot i of each array is
-        // MaterialTextureSlot i.  Binding numbers and descriptor types come from
+        // Set 1 writes: the base maps/samplers/transforms plus the three
+        // clearcoat bindings. Binding numbers and descriptor types come from
         // the set layout's table.
         [[nodiscard]] std::vector<rhi::DescriptorWrite> descriptorWrites() const;
 
@@ -88,20 +94,24 @@ class Material {
         // MaterialRegistry is the only creator, so every id matches its
         // creation-order index.
         Material(MaterialId id, SlotHandles handles,
+                 ClearcoatHandles clearcoatHandles,
                  const resource::MaterialData& data,
                  const Sampler& texSampler, const Sampler& norSampler,
                  const resource::ResourceRegistry& registry,
                  VmaAllocator alloc);
 
-        MaterialId                             id_ = kInvalidMaterialId;
-        resource::AlphaMode                    alphaMode_ = resource::AlphaMode::Opaque;
-        PushConstantBlock                      pcBlock_{};
-        MaterialPipelineKey                    pipelineKey_;
+        MaterialId                            id_ = kInvalidMaterialId;
+        resource::AlphaMode                   alphaMode_ = resource::AlphaMode::Opaque;
+        PushConstantBlock                     pcBlock_{};
+        MaterialPipelineKey                   pipelineKey_;
 
         // Kept so the textures stay loaded (AssetLibrary reference counting).
         SlotHandles                            handles_{};
         vk::Sampler                            texSamplerHandle_;
         vk::Sampler                            norSamplerHandle_;
+        // Always present; empty clearcoat data selects default textures and
+        // identity transforms, so set 1 has all bindings written.
+        Clearcoat                              clearcoat_;
         // Transform Info.
         rhi::VmaBuffer                         texturesTransformBuffer_{};
 

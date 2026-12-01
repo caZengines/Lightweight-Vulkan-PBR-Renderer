@@ -1,5 +1,6 @@
 #include "platform/log.hpp"
 #include "render/material/material.hpp"
+#include "render/material/material_extension.hpp"
 #include "render/material/material_pipeline_key.hpp"
 #include "resource/asset/resource_registry.hpp"
 #include "resource/import/gltf_importer.hpp"  
@@ -12,6 +13,10 @@ namespace render {
 
 MaterialPipelineKey makeMaterialPipelineKey(const resource::MaterialData& data) {
     MaterialPipelineKey key = 0;
+    if (data.extensions && data.extensions->clearcoat &&
+        data.extensions->clearcoat->factor > 0.0f) {
+        key |= kClearcoatBit;
+    }
     for (size_t i = 0; i < resource::kMaterialSlotCount; ++i) {
         const auto& slot = data.slots[i];
         const auto  slotEnum = static_cast<resource::MaterialTextureSlot>(i);
@@ -41,13 +46,19 @@ MaterialPipelineKey makeMaterialPipelineKey(const resource::MaterialData& data) 
 }
 
 Material::Material(MaterialId id, SlotHandles handles,
+                   ClearcoatHandles clearcoatHandles,
                    const resource::MaterialData& data,
                    const Sampler& texSampler, const Sampler& norSampler,
                    const resource::ResourceRegistry& registry,
                    VmaAllocator alloc)
     : id_(id),
       handles_(std::move(handles)),
-      texSamplerHandle_(texSampler.getSampler()), norSamplerHandle_(norSampler.getSampler())
+      texSamplerHandle_(texSampler.getSampler()),
+      norSamplerHandle_(norSampler.getSampler()),
+      clearcoat_(data.extensions && data.extensions->clearcoat
+                     ? &*data.extensions->clearcoat
+                     : nullptr,
+                 std::move(clearcoatHandles), texSampler, norSampler, registry, alloc)
 {
     // The slot enum is simultaneously the index into the source handles and into
     // both descriptor-value arrays.
@@ -99,19 +110,36 @@ Material::Material(MaterialId id, SlotHandles handles,
     pcBlock_.flags          |= data.alphaMode == resource::AlphaMode::Mask ? 1u : 0u;
     alphaMode_               = data.alphaMode;
 
+    if (data.extensions && data.extensions->clearcoat) {
+        const resource::ClearcoatData& cc = *data.extensions->clearcoat;
+        pcBlock_.clearcoatFactor      = cc.factor;
+        pcBlock_.clearcoatRoughness   = cc.roughness;
+        pcBlock_.clearcoatNormalScale = cc.normalScale;
+
+        // Bits 1..3 select TEXCOORD_0/1 for the three clearcoat maps.
+        pcBlock_.flags |= (cc.slots[0].texCoord == 1 ? 1u : 0u) << 1;
+        pcBlock_.flags |= (cc.slots[1].texCoord == 1 ? 1u : 0u) << 2;
+        pcBlock_.flags |= (cc.slots[2].texCoord == 1 ? 1u : 0u) << 3;
+    }
+
     pipelineKey_ = makeMaterialPipelineKey(data);
 }
 
+Material::~Material() = default;
+
 std::vector<rhi::DescriptorWrite> Material::descriptorWrites() const {
-    // The shader's two descriptor arrays (shaders/raster/shader.slang).  Slot i of
-    // each array is MaterialTextureSlot i, and each array must supply
-    // kMaterialSlotCount elements to match the layout's descriptorCount.
-    return {
+    // Set 1: base material arrays plus the three clearcoat bindings. Every
+    // material writes every binding, including the default clearcoat state.
+    std::vector<rhi::DescriptorWrite> writes{
         rhi::imageWrite("maps",     mapInfos_),
         rhi::imageWrite("samplers", samplerInfos_),
         rhi::BufferWrite("textureTransforms",
              std::span<const vk::DescriptorBufferInfo>{&texturesTransformInfo_, 1})
     };
+
+    auto clearcoatWrites = clearcoat_.descriptorWrites();
+    writes.insert(writes.end(), clearcoatWrites.begin(), clearcoatWrites.end());
+    return writes;
 }
 
 void Material::attachSet(rhi::DescriptorSetId id, vk::DescriptorSet handle) {
