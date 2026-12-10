@@ -1,5 +1,6 @@
 #pragma once
 #include "resource/asset/asset_handle.hpp"
+#include "resource/gpu/texturegpu.hpp"
 #include "resource/data/image_data.hpp"
 #include "resource/data/mesh_data.hpp"
 #include "resource/gpu/upload_queue.hpp"
@@ -46,29 +47,6 @@ class MeshGPU {
 };
 
 // ---------------------------------------------------------------------------
-// TextureGPU — GPU half of a texture: image + image view + mip count
-// (no CPU pixels). Created and owned by ResourceRegistry.
-// ---------------------------------------------------------------------------
-class TextureGPU {
-    public:
-        TextureGPU(const TextureGPU&) = delete;
-        TextureGPU& operator=(const TextureGPU&) = delete;
-
-        const vk::raii::ImageView& view() const { return textureImageView_; }
-        vk::Format format() const { return format_; }
-        uint32_t   mipLevels() const { return mipLevels_; }
-
-    private:
-        friend class ResourceRegistry;
-        TextureGPU() = default;
-
-        rhi::VmaImage            vmaImage_;
-        vk::raii::ImageView      textureImageView_ = nullptr;
-        vk::Format               format_           = vk::Format::eUndefined;
-        uint32_t                 mipLevels_        = 1;
-};
-
-// ---------------------------------------------------------------------------
 // ResourceRegistry — owns the GPU assets (id → MeshGPU/TextureGPU) and the
 // built-in 1×1 fallback textures (Null Object defaults). Creation (GPU upload)
 // goes through UploadQueue; path caching/refcounting lives in AssetLibrary.
@@ -83,7 +61,10 @@ class ResourceRegistry {
         // --- GPU resource factories (upload through UploadQueue) ---
         // Returns the registry id; wrap into an AssetHandle via AssetLibrary.
         uint32_t createMeshGPU(const MeshData& data);
-        uint32_t createTextureGPU(const ImageData& image, vk::Format format, vk::Filter filter);
+        // Generic path: upload supplies tightly packed pixels for every layer.
+        uint32_t createTextureGPU(const TextureUpload& upload, const TextureDesc& desc);
+        // Convenience path for a single-layer ImageData upload.
+        uint32_t createTextureGPU(const ImageData& image, const TextureDesc& desc);
 
         // --- Lookups (handle must be valid) ---
         const MeshGPU&    mesh(const AssetHandle& handle) const;
@@ -101,8 +82,8 @@ class ResourceRegistry {
         UploadQueue& uploadQueue() { return uploadQueue_; }
 
     private:
-        std::unique_ptr<TextureGPU> buildTextureGPU(const ImageData& image,
-                                                    vk::Format format, vk::Filter filter) const;
+        std::unique_ptr<TextureGPU> buildTextureGPU(const TextureUpload& upload,
+                                                    const TextureDesc& desc) const;
 
         VmaAllocator allocator_;
         UploadQueue& uploadQueue_;

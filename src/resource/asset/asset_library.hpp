@@ -28,10 +28,10 @@ class AssetLibrary {
         // Load (or fetch cached) mesh. Throws on import errors.
         AssetHandle loadMesh(const std::string& path);
 
-        // Get-or-load a texture from an image file. The cache key includes
-        // the pixel format, so the same file can exist as an sRGB base color
-        // and a linear data texture side by side.
-        AssetHandle loadImage(const std::string& path, vk::Format format, vk::Filter filter);
+        // Get-or-load a texture from an image file. The cache key includes the
+        // creation policy (format/filter/kind/mip generation), so the same file
+        // can exist as an sRGB base color and a linear data texture side by side.
+        AssetHandle loadImage(const std::string& path, const TextureDesc& desc);
 
         // Get-or-load from CPU data the caller already imported — for formats
         // that yield multiple meshes per file (glTF scenes). The cache key is
@@ -44,7 +44,7 @@ class AssetLibrary {
         // loadImage, with a caller-defined location part of the key
         // (e.g. "model.gltf#img7").
         AssetHandle loadImageData(const std::string& cacheKey, const ImageData& image,
-                                  vk::Format format, vk::Filter filter);
+                                  const TextureDesc& desc);
 
         // Non-throwing lookups — empty handle when missing.
         AssetHandle findMesh(const std::string& path);
@@ -55,7 +55,7 @@ class AssetLibrary {
         void release(uint32_t id);
 
     private:
-        static std::string imageKey(const std::string& path, vk::Format format);
+        static std::string imageKey(const std::string& path, const TextureDesc& desc);
 
         std::unordered_map<std::string, uint32_t> paths_;     // key → id
         std::unordered_map<uint32_t, std::string> pathById_;  // id → path (for unload)

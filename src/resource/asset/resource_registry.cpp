@@ -3,8 +3,7 @@
 #include "resource/asset/asset_library.hpp"
 #include "rhi/device/rhi_factory.hpp"
 
-#include <algorithm>
-#include <cmath>
+#include <span>
 #include <stdexcept>
 #include <utility>
 
@@ -82,49 +81,24 @@ uint32_t ResourceRegistry::createMeshGPU(const MeshData& data) {
     return id;
 }
 
-uint32_t ResourceRegistry::createTextureGPU(const ImageData& image,
-                                            vk::Format format, vk::Filter filter) {
-    auto gpu = buildTextureGPU(image, format, filter);
+uint32_t ResourceRegistry::createTextureGPU(const TextureUpload& upload,
+                                            const TextureDesc& desc) {
+    auto gpu = buildTextureGPU(upload, desc);
     const uint32_t id = nextId_++;
     textures_[id] = std::move(gpu);
     return id;
 }
 
-std::unique_ptr<TextureGPU> ResourceRegistry::buildTextureGPU(const ImageData& image,
-                                                              vk::Format format,
-                                                              vk::Filter filter) const {
-    auto  gpu     = std::unique_ptr<TextureGPU>(new TextureGPU());
-    gpu->format_ = format;
+uint32_t ResourceRegistry::createTextureGPU(const ImageData& image,
+                                            const TextureDesc& desc) {
+    const TextureUpload upload{
+        std::span<const uint8_t>(image.pixels()), image.width(), image.height()};
+    return createTextureGPU(upload, desc);
+}
 
-    const uint32_t width  = image.width();
-    const uint32_t height = image.height();
-    gpu->mipLevels_ = (width == 0 || height == 0)
-                          ? 1u
-                          : static_cast<uint32_t>(std::floor(std::log2(std::max(width, height)))) + 1;
-
-    vk::ImageCreateInfo imageCI{};
-    imageCI.setExtent({width, height, 1})
-           .setFormat(format)
-           .setMipLevels(gpu->mipLevels_)
-           .setSamples(vk::SampleCountFlagBits::e1)
-           .setTiling(vk::ImageTiling::eOptimal)
-           .setUsage(vk::ImageUsageFlagBits::eTransferSrc |
-                     vk::ImageUsageFlagBits::eTransferDst |
-                     vk::ImageUsageFlagBits::eSampled)
-           .setArrayLayers(1)
-           .setImageType(vk::ImageType::e2D);
-    VmaAllocationCreateInfo allocCI{};
-    allocCI.usage = VMA_MEMORY_USAGE_GPU_ONLY;
-    gpu->vmaImage_ = rhi::VmaImage(allocator_, static_cast<const VkImageCreateInfo&>(imageCI), allocCI);
-
-    uploadQueue_.uploadImage(image.pixels().data(),
-                             static_cast<vk::DeviceSize>(image.pixels().size()),
-                             gpu->vmaImage_, width, height, gpu->mipLevels_, format, filter);
-
-    gpu->textureImageView_ = rhiFactory_.createImageView(gpu->vmaImage_, format,
-                                                     vk::ImageAspectFlagBits::eColor,
-                                                     gpu->mipLevels_);
-    return gpu;
+std::unique_ptr<TextureGPU> ResourceRegistry::buildTextureGPU(const TextureUpload& upload,
+                                                              const TextureDesc& desc) const {
+    return std::make_unique<TextureGPU>(allocator_, uploadQueue_, rhiFactory_, desc, upload);
 }
 
 const MeshGPU& ResourceRegistry::mesh(const AssetHandle& handle) const {
@@ -149,8 +123,10 @@ const TextureGPU& ResourceRegistry::defaultAlbedo() const {
     if (!defaultAlbedo_) {
         // 1×1 opaque white.
         constexpr uint8_t kWhite[4] = {255, 255, 255, 255};
-        ImageData data(std::vector<uint8_t>(kWhite, kWhite + 4), 1, 1);
-        defaultAlbedo_ = buildTextureGPU(data, vk::Format::eR8G8B8A8Srgb, vk::Filter::eLinear);
+        const TextureUpload upload{std::span<const uint8_t>(kWhite, 4), 1, 1};
+        TextureDesc desc{};
+        desc.format = vk::Format::eR8G8B8A8Srgb;
+        defaultAlbedo_ = buildTextureGPU(upload, desc);
     }
     return *defaultAlbedo_;
 }
@@ -159,8 +135,11 @@ const TextureGPU& ResourceRegistry::defaultNormal() const {
     if (!defaultNormal_) {
         // 1×1 flat tangent-space normal (0,0,1): (R=128, G=128, B=255, A=255)
         constexpr uint8_t kFlatNormal[4] = {128, 128, 255, 255};
-        ImageData data(std::vector<uint8_t>(kFlatNormal, kFlatNormal + 4), 1, 1);
-        defaultNormal_ = buildTextureGPU(data, vk::Format::eR8G8B8A8Unorm, vk::Filter::eNearest);
+        const TextureUpload upload{std::span<const uint8_t>(kFlatNormal, 4), 1, 1};
+        TextureDesc desc{};
+        desc.format = vk::Format::eR8G8B8A8Unorm;
+        desc.filter = vk::Filter::eNearest;
+        defaultNormal_ = buildTextureGPU(upload, desc);
     }
     return *defaultNormal_;
 }

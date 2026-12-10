@@ -1,6 +1,7 @@
 #language slang 2026
 import common;
 import brdf;
+import frames_uniforms;
 import material_common;
 import material_extension;
 import material_clearcoat;
@@ -27,21 +28,6 @@ struct VertexOutput {
 struct InstanceData {
     float4x4 model;
 };
-
-struct Light {
-    float4 position;
-    float4 color;
-    float intensity;
-};
-
-struct UniformBuffer {
-    float4x4 view;
-    float4x4 proj;
-    float4 cameraPos;
-    Light light;
-};
-
-[[vk::binding(0, 0)]] ConstantBuffer<UniformBuffer> ubo;
 
 
 [shader("vertex")]
@@ -207,7 +193,7 @@ float4 fragMain(VertexOutput inVert) : SV_Target {
     return float4(color, baseColor.a);
 }
 
-// just for particle test, it should be cleared at a later time
+// --- just for particle test, it should be cleared at a later time --- //
 struct Particle {
     float4 position;
     float4 velocity;
@@ -241,3 +227,4 @@ ParticleVertexOutput particleVertMain(uint vertexId : SV_VertexID) {
 float4 particleFragMain(ParticleFragInput i) : SV_Target {
     return i.color;
 }
+// --------------------------------------------------------------------- //

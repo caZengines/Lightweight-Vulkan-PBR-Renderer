@@ -146,13 +146,17 @@ resource::AssetHandle DemoScene::resolveTexture(
     const vk::Format format = srgb ? vk::Format::eR8G8B8A8Srgb
                                    : vk::Format::eR8G8B8A8Unorm;
 
+    resource::TextureDesc desc{};
+    desc.format = format;
+    desc.filter = vk::Filter::eLinear;
+
     if (!source.embedded) {
-        return assets.loadImage(source.uri, format, vk::Filter::eLinear);
+        return assets.loadImage(source.uri, desc);
     }
     resource::ImageData image =
         resource::TextureImporter::loadFromMemory(source.bytes.data(), source.bytes.size());
     const std::string key = config_.modelPath + "#img" + std::to_string(source.image);
-    return assets.loadImageData(key, image, format, vk::Filter::eLinear);
+    return assets.loadImageData(key, image, desc);
 }
 
 }  // namespace app

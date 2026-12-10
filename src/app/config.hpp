@@ -43,25 +43,28 @@ struct Config {
     // not support present-at-relative-time). 0 disables the request.
     double             targetFPS              = -1.0;
 
+    // --- runtime settings ---
+    float skyboxIntensity         = 1.0f;
+    float skyboxRotationDegrees   = 0.0f;
+
     // Absolute asset root (project root).
     std::string assetRoot;
 
     // Asset paths — stored relative, resolved to absolute in the constructor.
     std::string logPath           = "logs/engine.log";
-    std::string modelPath         = "assets/models/TextureTransformMultiTest.glb";
-    std::string rockTexturePath   = "assets/textures/rock.png";
-    std::string marsTexturePath   = "assets/textures/mars.png";
+    std::string modelPath         = "assets/models/fixV.glb";
+    std::string skyboxTexturePath;
     std::string shaderPath        = "shaders/raster/slang.spv";
     std::string computeShaderPath = "shaders/compute/compute.spv";
+    std::string skyboxShaderPath  = "shaders/scene/skybox.spv";
 
     Config() {
         assetRoot         = platform::PlatformUtils::assetRoot();
         logPath           = platform::PlatformUtils::assetPath(logPath);
         modelPath         = platform::PlatformUtils::assetPath(modelPath);
-        rockTexturePath   = platform::PlatformUtils::assetPath(rockTexturePath);
-        marsTexturePath   = platform::PlatformUtils::assetPath(marsTexturePath);
         shaderPath        = platform::PlatformUtils::assetPath(shaderPath);
         computeShaderPath = platform::PlatformUtils::assetPath(computeShaderPath);
+        skyboxShaderPath  = platform::PlatformUtils::assetPath(skyboxShaderPath);
     }
 };
 

@@ -1,5 +1,6 @@
 #include "render/descriptor/descriptor_set_layout_library.hpp"
 #include "resource/gpu/shader_library.hpp"
+#include "rhi/descriptor/descriptor_binding.hpp"
 #include "vulkan/vulkan.hpp"
 #include <stdexcept>
 
@@ -18,6 +19,36 @@ namespace render {
 // Thread-safety
 //   Not thread-safe.  layoutSetFor() mutates cache_ and uniqueLayouts_.
 // ---------------------------------------------------------------------------
+
+
+// ======================================================================
+// ------------------    GlobalSetBindings    ---------------------------
+// ======================================================================
+
+rhi::DescriptorBindingTable globalSetBindings() {
+    rhi::DescriptorBindingTable table;
+    rhi::DescriptorBinding ubo{};
+    ubo.vk.setBinding(0)
+          .setDescriptorType(vk::DescriptorType::eUniformBuffer)
+          .setDescriptorCount(1)
+          .setStageFlags(vk::ShaderStageFlagBits::eAll);   // the library forces eAll anyway
+    table.emplace_back(std::move(ubo));
+    rhi::DescriptorBinding skyboxtexture{};
+    skyboxtexture.vk.setBinding(1)
+                    .setDescriptorType(vk::DescriptorType::eSampledImage)
+                    .setDescriptorCount(1)
+                    .setStageFlags(vk::ShaderStageFlagBits::eAll);
+    table.emplace_back(std::move(skyboxtexture));
+    rhi::DescriptorBinding skyboxSampler{};
+    skyboxSampler.vk.setBinding(2)
+                    .setDescriptorType(vk::DescriptorType::eSampler)
+                    .setDescriptorCount(1)
+                    .setStageFlags(vk::ShaderStageFlagBits::eAll);
+    table.emplace_back(std::move(skyboxSampler));
+    return table;
+}
+
+//======================================================================
 
 DescriptorSetLayoutLibrary::DescriptorSetLayoutLibrary(RenderContext& rct, 
                                                        const resource::ShaderLibrary& shaderLibrary,
@@ -124,17 +155,6 @@ vk::raii::DescriptorSetLayout DescriptorSetLayoutLibrary::createLayout(
     vk::DescriptorSetLayoutCreateInfo info{};
     info.setBindings(vkBindings);
     return vk::raii::DescriptorSetLayout(rct_.device, info);
-}
-
-rhi::DescriptorBindingTable globalSetBindings() {
-    rhi::DescriptorBinding ubo{};
-    ubo.vk.setBinding(0)
-          .setDescriptorType(vk::DescriptorType::eUniformBuffer)
-          .setDescriptorCount(1)
-          .setStageFlags(vk::ShaderStageFlagBits::eAll);   // the library forces eAll anyway
-    rhi::DescriptorBindingTable table;
-    table.emplace_back(std::move(ubo));
-    return table;
 }
 
 std::vector<rhi::DescriptorBindingTable>

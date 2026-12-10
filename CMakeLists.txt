@@ -71,6 +71,7 @@ add_slang_shaders(CompileComputeShaders shaders/compute/compute.slang  shaders/c
 target_compile_definitions(main 
     PUBLIC SPIRV_REFLECT_USE_SYSTEM_SPIRV_H
     PRIVATE VULKAN_HPP_HANDLE_ERROR_OUT_OF_DATE_AS_SUCCESS 
+    PRIVATE GLM_FORCE_DEPTH_ZERO_TO_ONE
 )
 
 set_target_properties(main PROPERTIES 

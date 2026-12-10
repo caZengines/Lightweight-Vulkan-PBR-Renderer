@@ -31,12 +31,14 @@ class UploadQueue {
         rhi::VmaBuffer uploadBuffer(const void* data, vk::DeviceSize size,
                                     vk::BufferUsageFlags usage);
 
-        // Upload `data` into an existing image (created with eTransferDst|eSampled):
-        // Undefined → TransferDst → copy → (mipmap generation if mipLevels > 1)
-        // → ShaderReadOnly. One single-time submit per stage.
+        // Upload tightly packed base-level `data` for every layer into an
+        // existing image (created with eTransferDst|eSampled):
+        // Undefined → TransferDst → copy all layers → (mipmap generation if
+        // mipLevels > 1) → ShaderReadOnly. One single-time submit per stage.
         void uploadImage(const void* data, vk::DeviceSize size,
                          rhi::VmaImage& image, uint32_t width, uint32_t height,
-                         uint32_t mipLevels, vk::Format format, vk::Filter filter);
+                         uint32_t mipLevels, vk::Format format, vk::Filter filter,
+                         uint32_t layerCount = 1);
 
         [[nodiscard]] VmaAllocator allocator() const noexcept { return allocator_; }
 
@@ -47,9 +49,10 @@ class UploadQueue {
         const rhi::RhiFactory& factory_;
         VmaAllocator allocator_;
 
-        // Blit-based mip chain generation.
+        // Blit-based mip chain generation for every layer.
         void generateMipmaps(rhi::VmaImage& image, vk::Format format, vk::Filter filter,
-                             uint32_t width, uint32_t height, uint32_t mipLevels);
+                             uint32_t width, uint32_t height, uint32_t mipLevels,
+                             uint32_t layerCount);
 };
 
 }  // namespace resource

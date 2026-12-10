@@ -51,8 +51,8 @@ AssetHandle AssetLibrary::loadMeshData(const std::string& cacheKey, const MeshDa
     return AssetHandle(this, id);
 }
 
-AssetHandle AssetLibrary::loadImage(const std::string& path, vk::Format format, vk::Filter filter) {
-    const std::string key = imageKey(path, format);
+AssetHandle AssetLibrary::loadImage(const std::string& path, const TextureDesc& desc) {
+    const std::string key = imageKey(path, desc);
     auto it = paths_.find(key);
     if (it != paths_.end()) {
         ++refCounts_[it->second];
@@ -62,7 +62,7 @@ AssetHandle AssetLibrary::loadImage(const std::string& path, vk::Format format, 
     }
 
     ImageData image = TextureImporter::load(path);
-    const uint32_t id = registry_.createTextureGPU(image, format, filter);
+    const uint32_t id = registry_.createTextureGPU(image, desc);
     paths_[key] = id;
     pathById_[id] = key;
     refCounts_[id] = 1;
@@ -73,8 +73,8 @@ AssetHandle AssetLibrary::loadImage(const std::string& path, vk::Format format, 
 }
 
 AssetHandle AssetLibrary::loadImageData(const std::string& cacheKey, const ImageData& image,
-                                        vk::Format format, vk::Filter filter) {
-    const std::string key = imageKey(cacheKey, format);
+                                        const TextureDesc& desc) {
+    const std::string key = imageKey(cacheKey, desc);
     auto it = paths_.find(key);
     if (it != paths_.end()) {
         ++refCounts_[it->second];
@@ -83,7 +83,7 @@ AssetHandle AssetLibrary::loadImageData(const std::string& cacheKey, const Image
         return AssetHandle(this, it->second);
     }
 
-    const uint32_t id = registry_.createTextureGPU(image, format, filter);
+    const uint32_t id = registry_.createTextureGPU(image, desc);
     paths_[key] = id;
     pathById_[id] = key;
     refCounts_[id] = 1;
@@ -93,8 +93,11 @@ AssetHandle AssetLibrary::loadImageData(const std::string& cacheKey, const Image
     return AssetHandle(this, id);
 }
 
-std::string AssetLibrary::imageKey(const std::string& path, vk::Format format) {
-    return path + '|' + std::to_string(static_cast<uint32_t>(format));
+std::string AssetLibrary::imageKey(const std::string& path, const TextureDesc& desc) {
+    return path + '|' + std::to_string(static_cast<uint32_t>(desc.format)) +
+           '|' + std::to_string(static_cast<uint32_t>(desc.filter)) +
+           '|' + std::to_string(static_cast<uint32_t>(desc.kind)) +
+           '|' + (desc.generateMips ? "1" : "0");
 }
 
 AssetHandle AssetLibrary::findMesh(const std::string& path) {

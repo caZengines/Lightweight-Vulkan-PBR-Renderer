@@ -37,7 +37,8 @@ rhi::VmaBuffer UploadQueue::uploadBuffer(const void* data,
 
 void UploadQueue::uploadImage(const void* data, vk::DeviceSize size,
                               rhi::VmaImage& image, uint32_t width, uint32_t height,
-                              uint32_t mipLevels, vk::Format format, vk::Filter filter) {
+                              uint32_t mipLevels, vk::Format format, vk::Filter filter,
+                              uint32_t layerCount) {
     // --- Host-visible staging buffer ---
     vk::BufferCreateInfo stagingInfo{};
     stagingInfo.setSize(size).setUsage(vk::BufferUsageFlagBits::eTransferSrc);
@@ -54,26 +55,29 @@ void UploadQueue::uploadImage(const void* data, vk::DeviceSize size,
     vk::raii::CommandBuffer commandBuffer = pool_.beginSingleTimeCommands();
     factory_.transitionImageLayout(commandBuffer, image,
                                   vk::ImageLayout::eUndefined,
-                                  vk::ImageLayout::eTransferDstOptimal, mipLevels);
-    factory_.copyBufferToImage(commandBuffer, stagingBuffer, image, width, height);
+                                  vk::ImageLayout::eTransferDstOptimal, mipLevels,
+                                  layerCount);
+    factory_.copyBufferToImage(commandBuffer, stagingBuffer, image, width, height, 0,
+                               layerCount);
     pool_.endSingleTimeCommands(std::move(commandBuffer));
 
     // --- Mip chain (transitions to ShaderReadOnly along the way), or a plain
     //     TransferDst → ShaderReadOnly transition for single-mip images ---
     if (mipLevels > 1) {
-        generateMipmaps(image, format, filter, width, height, mipLevels);
+        generateMipmaps(image, format, filter, width, height, mipLevels, layerCount);
     } else {
         vk::raii::CommandBuffer finalTransition = pool_.beginSingleTimeCommands();
         factory_.transitionImageLayout(finalTransition, image,
                                       vk::ImageLayout::eTransferDstOptimal,
-                                      vk::ImageLayout::eShaderReadOnlyOptimal, mipLevels);
+                                      vk::ImageLayout::eShaderReadOnlyOptimal, mipLevels,
+                                      layerCount);
         pool_.endSingleTimeCommands(std::move(finalTransition));
     }
 }
 
 void UploadQueue::generateMipmaps(rhi::VmaImage& image, vk::Format imageFormat, vk::Filter filter_,
                                   uint32_t texWidth_, uint32_t texHeight_,
-                                  uint32_t mipLevels_) {
+                                  uint32_t mipLevels_, uint32_t layerCount_) {
     const vk::FormatProperties formatProperties = factory_.formatProperties(imageFormat);
     if (!(formatProperties.optimalTilingFeatures & vk::FormatFeatureFlagBits::eSampledImageFilterLinear)) {
         throw std::runtime_error("texture image format does not support linear blitting!");
@@ -86,7 +90,10 @@ void UploadQueue::generateMipmaps(rhi::VmaImage& image, vk::Format imageFormat, 
            .setOldLayout(vk::ImageLayout::eTransferDstOptimal).setNewLayout(vk::ImageLayout::eTransferSrcOptimal)
            .setDstQueueFamilyIndex(vk::QueueFamilyIgnored).setSrcQueueFamilyIndex(vk::QueueFamilyIgnored)
            .setImage(image.getHandle());
-    barrier.subresourceRange.setAspectMask(vk::ImageAspectFlagBits::eColor).setBaseArrayLayer(0).setLayerCount(1).setLevelCount(1);
+    barrier.subresourceRange.setAspectMask(vk::ImageAspectFlagBits::eColor)
+                            .setBaseArrayLayer(0)
+                            .setLayerCount(layerCount_)
+                            .setLevelCount(1);
 
     uint32_t mipWidth  = texWidth_;
     uint32_t mipHeight = texHeight_;
@@ -102,11 +109,16 @@ void UploadQueue::generateMipmaps(rhi::VmaImage& image, vk::Format imageFormat, 
         offsets[1] = vk::Offset3D(mipWidth, mipHeight, 1);
         dstOffsets[0] = vk::Offset3D(0, 0, 0);
         dstOffsets[1] = vk::Offset3D(mipWidth > 1 ? mipWidth / 2 : 1, mipHeight > 1 ? mipHeight / 2 : 1, 1);
-        vk::ImageBlit blit;
-        blit.setSrcSubresource({vk::ImageAspectFlagBits::eColor, i - 1, 0, 1}).setSrcOffsets(offsets)
-            .setDstSubresource({vk::ImageAspectFlagBits::eColor, i, 0, 1}).setDstOffsets(dstOffsets);
-        commandBuffer.blitImage(image.getHandle(), vk::ImageLayout::eTransferSrcOptimal,
-                                image.getHandle(), vk::ImageLayout::eTransferDstOptimal, {blit}, filter_);
+        for (uint32_t layer = 0; layer < layerCount_; ++layer) {
+            vk::ImageBlit blit;
+            blit.setSrcSubresource({vk::ImageAspectFlagBits::eColor, i - 1, layer, 1})
+                .setSrcOffsets(offsets)
+                .setDstSubresource({vk::ImageAspectFlagBits::eColor, i, layer, 1})
+                .setDstOffsets(dstOffsets);
+            commandBuffer.blitImage(image.getHandle(), vk::ImageLayout::eTransferSrcOptimal,
+                                    image.getHandle(), vk::ImageLayout::eTransferDstOptimal,
+                                    {blit}, filter_);
+        }
 
         barrier.setOldLayout(vk::ImageLayout::eTransferSrcOptimal).setNewLayout(vk::ImageLayout::eShaderReadOnlyOptimal);
         barrier.setSrcAccessMask(vk::AccessFlagBits::eTransferRead).setDstAccessMask(vk::AccessFlagBits::eShaderRead);

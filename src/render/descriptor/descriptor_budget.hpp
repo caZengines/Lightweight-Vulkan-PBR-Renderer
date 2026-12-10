@@ -2,14 +2,14 @@
 // ============================================================================
 // render::PoolBudgetBuilder — descriptor pool budget derived from the set tables
 //
-// Layer: render (3).  This is POLICY knowledge (how many sets of which layout
+// Layer: render.  This is POLICY knowledge (how many sets of which layout
 // will be alive at peak), so it stays here; rhi only receives the final numbers.
 //
 // ============================================================================
 
 #include <unordered_map>
 
-#include <vulkan/vulkan_raii.hpp>
+#include <vulkan/vulkan.hpp>
 
 #include <cstddef>
 #include <span>
