@@ -33,4 +33,13 @@ std::string PlatformUtils::assetPath(const std::string& relative) {
     return (std::filesystem::path(assetRoot()) / p).generic_string();
 }
 
+std::vector<std::string> PlatformUtils::assetPath(std::span<const std::string> relatives) {
+    std::vector<std::string> result;
+    result.reserve(relatives.size());
+    for(const auto& r : relatives) {
+        result.emplace_back(assetPath(r));
+    }
+    return result;
+}
+
 }  // namespace platform

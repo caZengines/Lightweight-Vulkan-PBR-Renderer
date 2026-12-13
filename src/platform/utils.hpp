@@ -1,5 +1,7 @@
 #pragma once
+#include <span>
 #include <string>
+#include <vector>
 
 namespace platform {
 
@@ -15,6 +17,7 @@ class PlatformUtils {
         // assetRoot() + '/' + relative (normalized to forward slashes).
         // Absolute `relative` paths are returned unchanged.
         static std::string assetPath(const std::string& relative);
+        static std::vector<std::string> assetPath(std::span<const std::string> relatives);
 };
 
 }  // namespace platform

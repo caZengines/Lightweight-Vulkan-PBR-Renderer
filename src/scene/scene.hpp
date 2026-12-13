@@ -1,11 +1,13 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
 #include "render/frame/render_item.hpp"  // the layer contract; Vulkan-free by design
 #include "scene/scene_object.hpp"
+#include "scene/skybox.hpp"
 
 namespace scene {
 
@@ -15,6 +17,8 @@ namespace scene {
 class Scene {
 public:
     void addObject(std::shared_ptr<SceneObject> object);
+
+    void setSkybox(std::optional<Skybox> skybox) { skybox_ = skybox; } 
 
     // Marks the cached draw list stale. Call after mutating an object that is
     // already in the scene (setInstances / setTransform): the cache holds
@@ -33,10 +37,13 @@ public:
 
     [[nodiscard]] const std::vector<std::shared_ptr<SceneObject>>& objects() const { return objects_; }
 
-private:
-    std::vector<std::shared_ptr<SceneObject>> objects_;
+    [[nodiscard]] const std::optional<Skybox>& skybox() const noexcept { return skybox_; }
 
-    mutable std::vector<render::RenderItem> cachedItems_;
+private:
+    std::vector<std::shared_ptr<SceneObject>> objects_{};
+    std::optional<Skybox>                     skybox_{std::nullopt};
+
+    mutable std::vector<render::RenderItem> cachedItems_{};
     mutable bool itemsDirty_ = true;
 };
 

@@ -44,6 +44,14 @@ struct Config {
     double             targetFPS              = -1.0;
 
     // --- runtime settings ---
+    std::array<std::string, 6> skyboxFacePaths{
+            "assets/skybox/right",
+            "assets/skybox/left",
+            "assets/skybox/bottom",
+            "assets/skybox/top",
+            "assets/skybox/back",
+            "assets/skybox/front"
+    };
     float skyboxIntensity         = 1.0f;
     float skyboxRotationDegrees   = 0.0f;
 
@@ -52,11 +60,11 @@ struct Config {
 
     // Asset paths — stored relative, resolved to absolute in the constructor.
     std::string logPath           = "logs/engine.log";
-    std::string modelPath         = "assets/models/fixV.glb";
-    std::string skyboxTexturePath;
+    std::string modelPath         = "assets/models/free_1975_porsche_911_930_turbo.glb";
     std::string shaderPath        = "shaders/raster/slang.spv";
     std::string computeShaderPath = "shaders/compute/compute.spv";
     std::string skyboxShaderPath  = "shaders/scene/skybox.spv";
+    std::vector<std::string> skyboxPaths{};
 
     Config() {
         assetRoot         = platform::PlatformUtils::assetRoot();
@@ -65,6 +73,7 @@ struct Config {
         shaderPath        = platform::PlatformUtils::assetPath(shaderPath);
         computeShaderPath = platform::PlatformUtils::assetPath(computeShaderPath);
         skyboxShaderPath  = platform::PlatformUtils::assetPath(skyboxShaderPath);
+        skyboxPaths       = platform::PlatformUtils::assetPath(std::span<const std::string, 6>{skyboxFacePaths});
     }
 };
 

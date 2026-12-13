@@ -7,29 +7,41 @@
 namespace rhi {
 
 vk::raii::ImageView RhiFactory::createImageView(const VmaImage& image,
-                                                vk::Format format,
-                                                vk::ImageAspectFlags aspectFlags,
-                                                uint32_t mipLevels) const {
+                                                const ImageViewDesc& desc) const {
     assert(physicalDevice_ && device_);
     vk::ImageViewCreateInfo viewInfo{};
     viewInfo.setImage(image.getHandle())
-            .setFormat(format)
-            .setViewType(vk::ImageViewType::e2D)
-            .setSubresourceRange({aspectFlags, 0, mipLevels, 0, 1});
+            .setFormat(desc.format)
+            .setViewType(desc.viewType)
+            .setSubresourceRange({desc.aspect, desc.baseMipLevel, desc.mipLevels,
+                                  desc.baseArrayLayer, desc.layerCount});
     return vk::raii::ImageView(*device_, viewInfo);
+}
+
+vk::raii::ImageView RhiFactory::createImageView(const VmaImage& image,
+                                                vk::Format format,
+                                                vk::ImageAspectFlags aspectFlags,
+                                                uint32_t mipLevels) const {
+    ImageViewDesc desc{};
+    desc.format    = format;
+    desc.aspect    = aspectFlags;
+    desc.mipLevels = mipLevels;
+    return createImageView(image, desc);
 }
 
 void RhiFactory::copyBufferToImage(vk::raii::CommandBuffer& cmd,
                                    const VmaBuffer& buffer,
                                    const VmaImage& image,
                                    uint32_t width,
-                                   uint32_t height) const {
+                                   uint32_t height,
+                                   uint32_t baseArrayLayer,
+                                   uint32_t layerCount) const {
     assert(physicalDevice_ && device_);
     vk::BufferImageCopy region;
     vk::ImageSubresourceLayers subresource;
     subresource.setAspectMask(vk::ImageAspectFlagBits::eColor)
-               .setBaseArrayLayer(0)
-               .setLayerCount(1)
+               .setBaseArrayLayer(baseArrayLayer)
+               .setLayerCount(layerCount)
                .setMipLevel(0);
     region.setBufferOffset(0).setBufferImageHeight(0).setBufferRowLength(0)
           .setImageOffset({0, 0, 0})
@@ -101,12 +113,13 @@ void RhiFactory::transitionImageLayout(vk::raii::CommandBuffer& cmd,
                                        const VmaImage& image,
                                        vk::ImageLayout oldLayout,
                                        vk::ImageLayout newLayout,
-                                       uint32_t mipLevels) const {
+                                       uint32_t mipLevels,
+                                       uint32_t layerCount) const {
     assert(physicalDevice_ && device_);
     vk::ImageMemoryBarrier barrier;
     vk::ImageSubresourceRange subresourceRange;
     subresourceRange.setAspectMask(vk::ImageAspectFlagBits::eColor)
-                    .setLayerCount(1)
+                    .setLayerCount(layerCount)
                     .setLevelCount(mipLevels);
     barrier.setOldLayout(oldLayout).setNewLayout(newLayout)
            .setSrcQueueFamilyIndex(vk::QueueFamilyIgnored)

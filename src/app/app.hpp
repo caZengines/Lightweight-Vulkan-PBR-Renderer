@@ -6,26 +6,35 @@
 #include "config.hpp"
 #include "platform/input.hpp"
 #include "platform/log.hpp"
-#include "platform/window.hpp"
 #include "render/material/material_registry.hpp"
-#include "render/renderer.hpp"
-#include "resource/asset/asset_library.hpp"
-#include "resource/asset/resource_registry.hpp"
-#include "resource/gpu/shader_library.hpp"
-#include "resource/gpu/upload_queue.hpp"
-#include "rhi/device/debug_messenger.hpp"
-#include "rhi/descriptor/descriptor_set_allocator.hpp"
-#include "rhi/device/rhi_factory.hpp"
-#include "rhi/present/surface.hpp"
 #include "rhi/memory/vma_allocator.hpp"
 #include "rhi/device/vulkan_device.hpp"
 #include "scene/camera_manager.hpp"
 #include "scene/scene.hpp"
 #include <memory>
 
+namespace platform {
+class Window;
+}
+
 namespace rhi {
 class CommandPool;
-}
+class Surface;
+class DebugMessenger;
+class RhiFactory;
+class DescriptorSetAllocator;
+} // namespace rhi
+
+namespace resource {
+class UploadQueue;
+class AssetLibrary;
+class ResourceRegistry;
+class ShaderLibrary;
+} // namespace resource
+
+namespace render {
+class Renderer;
+} // namespace render
 
 namespace app {
 
@@ -80,8 +89,8 @@ private:
 
     // --- resource (Layer 2) ---
     std::unique_ptr<resource::UploadQueue>       uploadQueue_;
-    std::unique_ptr<resource::ResourceRegistry>  resourceRegistry_;
     std::unique_ptr<resource::AssetLibrary>      assetLibrary_;
+    std::unique_ptr<resource::ResourceRegistry>  resourceRegistry_;
     std::unique_ptr<Sampler>                     albedoSampler_;
     std::unique_ptr<Sampler>                     normalSampler_;
     std::unique_ptr<resource::ShaderLibrary>     shaderLibrary_;

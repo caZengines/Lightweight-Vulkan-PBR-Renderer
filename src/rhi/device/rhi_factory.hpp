@@ -9,6 +9,17 @@
 
 namespace rhi {
 
+// Describes an image view over all or a subrange of an image's layers.
+struct ImageViewDesc {
+    vk::Format             format = vk::Format::eUndefined;
+    vk::ImageViewType      viewType = vk::ImageViewType::e2D;
+    vk::ImageAspectFlags   aspect = vk::ImageAspectFlagBits::eColor;
+    uint32_t               baseMipLevel = 0;
+    uint32_t               mipLevels = 1;
+    uint32_t               baseArrayLayer = 0;
+    uint32_t               layerCount = 1;
+};
+
 // Stateless GPU helper operations shared by the resource and render layers.
 //
 // The composition root constructs exactly one RhiFactory and threads it down
@@ -22,16 +33,24 @@ public:
 
     [[nodiscard("creating a view and dropping it is always a bug")]]
     vk::raii::ImageView createImageView(const VmaImage& image,
+                                        const ImageViewDesc& desc) const;
+
+    // Convenience overload for single-layer 2D views.
+    [[nodiscard("creating a view and dropping it is always a bug")]]
+    vk::raii::ImageView createImageView(const VmaImage& image,
                                         vk::Format format,
                                         vk::ImageAspectFlags aspectFlags,
                                         uint32_t mipLevels = 1) const;
 
     // Upload-path copy (staging buffer → TransferDst-optimized image).
+    // Copies one tightly packed region into the base mip of every layer.
     void copyBufferToImage(vk::raii::CommandBuffer& cmd,
                            const VmaBuffer& buffer,
                            const VmaImage& image,
                            uint32_t width,
-                           uint32_t height) const;
+                           uint32_t height,
+                           uint32_t baseArrayLayer = 0,
+                           uint32_t layerCount = 1) const;
 
     // Single sync2 image-barrier implementation used by command recording.
     void imageBarrier(vk::raii::CommandBuffer& cmd,
@@ -57,7 +76,8 @@ public:
                                const VmaImage& image,
                                vk::ImageLayout oldLayout,
                                vk::ImageLayout newLayout,
-                               uint32_t mipLevels) const;
+                               uint32_t mipLevels,
+                               uint32_t layerCount = 1) const;
 
     [[nodiscard]] vk::Format findSupportedFormat(
         std::span<const vk::Format> candidates,
