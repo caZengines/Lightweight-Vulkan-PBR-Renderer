@@ -14,7 +14,7 @@
 #include "rhi/device/rhi_factory.hpp"
 #include "resource/gpu/sampler.hpp"
 #include "resource/gpu/upload_queue.hpp"
-#include "resource/asset/asset_library.hpp"
+#include "resource/asset/asset_registry.hpp"
 #include "resource/asset/resource_registry.hpp"
 #include "resource/gpu/shader_library.hpp"
 #include "render/descriptor/descriptor_budget.hpp"
@@ -190,7 +190,7 @@ void App::initResources() {
                                                                 vmaContext_->getAllocator());
     resourceRegistry_ = std::make_unique<resource::ResourceRegistry>(vmaContext_->getAllocator(),
                                                                      *uploadQueue_, *rhiFactory_);
-    assetLibrary_     = std::make_unique<resource::AssetLibrary>(*resourceRegistry_);
+    assetRegistry_     = std::make_unique<resource::AssetRegistry>(*resourceRegistry_);
 }
 
 void App::initSamplers() {
@@ -222,7 +222,7 @@ void App::initSamplers() {
 
 void App::initContent() {
     demoScene_.build(*albedoSampler_, *normalSampler_,
-                     *assetLibrary_, *resourceRegistry_, *uploadQueue_,
+                     *assetRegistry_, *resourceRegistry_, *uploadQueue_,
                      materialRegistry_, vmaContext_->getAllocator());
 }
 

@@ -1,11 +1,13 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
 
 namespace resource {
 
+class CubemapData;
 class ImageData;
 
 // stb_image-based CPU importer. Output is pure ImageData (RGBA8) — the GPU
@@ -19,6 +21,11 @@ class TextureImporter {
         // Decode an in-memory encoded image (PNG/JPEG/…) into RGBA8 CPU
         // pixels. Throws on failure.
         static ImageData loadFromMemory(const uint8_t* data, size_t byteCount);
+
+        // Load six files as a cubemap in Vulkan face order
+        // (+X, -X, +Y, -Y, +Z, -Z). Throws on decode failure or when face
+        // dimensions are not identical squares.
+        static CubemapData loadCubemap(const std::array<std::string, 6>& facePaths);
 };
 
 }  // namespace resource

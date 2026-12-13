@@ -93,7 +93,8 @@ public:
         const vk::raii::SurfaceKHR&                 surface;
         platform::Window&                           window;
         std::string_view                            spirvPath;       // absolute, from app::Config
-        std::string_view                            computeSpirvPath;  // absolute, from app::Config
+        std::string_view                            computeSpirvPath;  
+        std::string_view                            skyboxSpirvPath;
         const rhi::RhiFactory&                      factory;
     };
 
@@ -157,8 +158,9 @@ private:
     // Blend items copied out of the scene's immutable draw list so they can be
     // depth-sorted per frame; rasterBuckets_ views into this storage.
     std::vector<RenderItem>   blendDrawItems_;
-    const GraphicsPipeline*   particlePipeline_ = nullptr;
-    const ComputePipeline*    computePipeline_ = nullptr;
+    const GraphicsPipeline*   environmentpipeline_ = nullptr;
+    const GraphicsPipeline*   particlePipeline_    = nullptr;
+    const ComputePipeline*    computePipeline_     = nullptr;
 
     uint32_t                frameCursor_     = 0;  // frame-in-flight slot for this frame
     bool                    cleaned_         = false;

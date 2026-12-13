@@ -1,8 +1,10 @@
 #include "resource/asset/resource_registry.hpp"
 
-#include "resource/asset/asset_library.hpp"
+#include "resource/asset/asset_registry.hpp"
+#include "resource/gpu/texturegpu.hpp"
 #include "rhi/device/rhi_factory.hpp"
 
+#include <array>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -10,16 +12,16 @@
 namespace resource {
 
 // ===========================================================================
-// AssetHandle — refcounting is delegated to the AssetLibrary that minted it.
+// AssetHandle — refcounting is delegated to the AssetRegistry that minted it.
 // ===========================================================================
 
-AssetHandle::AssetHandle(AssetLibrary* library, uint32_t id) noexcept
-    : library_(library), id_(id) {}
+AssetHandle::AssetHandle(AssetRegistry* registry, uint32_t id) noexcept
+    : registry_(registry), id_(id) {}
 
 AssetHandle::AssetHandle(const AssetHandle& other)
-    : library_(other.library_), id_(other.id_) {
-    if (library_ && id_) {
-        library_->retain(id_);
+    : registry_(other.registry_), id_(other.id_) {
+    if (registry_ && id_) {
+        registry_->retain(id_);
     }
 }
 
@@ -30,23 +32,23 @@ AssetHandle& AssetHandle::operator=(const AssetHandle& other) {
 }
 
 AssetHandle::AssetHandle(AssetHandle&& other) noexcept
-    : library_(std::exchange(other.library_, nullptr)),
+    : registry_(std::exchange(other.registry_, nullptr)),
       id_(std::exchange(other.id_, 0)) {}
 
 AssetHandle& AssetHandle::operator=(AssetHandle&& other) noexcept {
     if(*this != other) {
-        if(library_ && id_) {
-            library_->release(id_);
+        if(registry_ && id_) {
+            registry_->release(id_);
         }
-        library_ = std::exchange(other.library_, nullptr);
-        id_      = std::exchange(other.id_, 0);
+        registry_ = std::exchange(other.registry_, nullptr);
+        id_       = std::exchange(other.id_, 0);
     }
     return *this;
 }
 
 AssetHandle::~AssetHandle() {
-    if (library_ && id_) {
-        library_->release(id_);
+    if (registry_ && id_) {
+        registry_->release(id_);
     }
 }
 
@@ -91,14 +93,22 @@ uint32_t ResourceRegistry::createTextureGPU(const TextureUpload& upload,
 
 uint32_t ResourceRegistry::createTextureGPU(const ImageData& image,
                                             const TextureDesc& desc) {
+    TextureDesc imageDesc = desc;
+    imageDesc.imageType   = vk::ImageType::e2D;
+    imageDesc.extent      = vk::Extent3D(image.width(), image.height(), 1);
+    imageDesc.arrayLayers = 1;
+
+    const TextureUploadRegion region{
+        0, 0, 0, 1, vk::Extent3D(image.width(), image.height(), 1), 0, 0};
     const TextureUpload upload{
-        std::span<const uint8_t>(image.pixels()), image.width(), image.height()};
-    return createTextureGPU(upload, desc);
+        std::as_bytes(std::span<const uint8_t>(image.pixels())),
+        std::span<const TextureUploadRegion>(&region, 1)};
+    return createTextureGPU(upload, imageDesc);
 }
 
 std::unique_ptr<TextureGPU> ResourceRegistry::buildTextureGPU(const TextureUpload& upload,
                                                               const TextureDesc& desc) const {
-    return std::make_unique<TextureGPU>(allocator_, uploadQueue_, rhiFactory_, desc, upload);
+    return std::unique_ptr<TextureGPU>(new TextureGPU{allocator_, uploadQueue_, rhiFactory_, desc, upload});
 }
 
 const MeshGPU& ResourceRegistry::mesh(const AssetHandle& handle) const {
@@ -123,10 +133,15 @@ const TextureGPU& ResourceRegistry::defaultAlbedo() const {
     if (!defaultAlbedo_) {
         // 1×1 opaque white.
         constexpr uint8_t kWhite[4] = {255, 255, 255, 255};
-        const TextureUpload upload{std::span<const uint8_t>(kWhite, 4), 1, 1};
+        const TextureUploadRegion region{0, 0, 0, 1, vk::Extent3D(1, 1, 1), 0, 0};
+        const TextureUpload upload{
+            std::as_bytes(std::span<const uint8_t>(kWhite)),
+            std::span<const TextureUploadRegion>(&region, 1)};
         TextureDesc desc{};
-        desc.format = vk::Format::eR8G8B8A8Srgb;
-        defaultAlbedo_ = buildTextureGPU(upload, desc);
+        desc.extent      = vk::Extent3D(1, 1, 1);
+        desc.arrayLayers = 1;
+        desc.format      = vk::Format::eR8G8B8A8Srgb;
+        defaultAlbedo_   = buildTextureGPU(upload, desc);
     }
     return *defaultAlbedo_;
 }
@@ -135,13 +150,44 @@ const TextureGPU& ResourceRegistry::defaultNormal() const {
     if (!defaultNormal_) {
         // 1×1 flat tangent-space normal (0,0,1): (R=128, G=128, B=255, A=255)
         constexpr uint8_t kFlatNormal[4] = {128, 128, 255, 255};
-        const TextureUpload upload{std::span<const uint8_t>(kFlatNormal, 4), 1, 1};
+        const TextureUploadRegion region{0, 0, 0, 1, vk::Extent3D(1, 1, 1), 0, 0};
+        const TextureUpload upload{
+            std::as_bytes(std::span<const uint8_t>(kFlatNormal)),
+            std::span<const TextureUploadRegion>(&region, 1)};
         TextureDesc desc{};
-        desc.format = vk::Format::eR8G8B8A8Unorm;
-        desc.filter = vk::Filter::eNearest;
-        defaultNormal_ = buildTextureGPU(upload, desc);
+        desc.extent      = vk::Extent3D(1, 1, 1);
+        desc.arrayLayers = 1;
+        desc.format      = vk::Format::eR8G8B8A8Unorm;
+        desc.filter      = vk::Filter::eNearest;
+        defaultNormal_   = buildTextureGPU(upload, desc);
     }
     return *defaultNormal_;
+}
+
+const TextureGPU& ResourceRegistry::defaultEnvironment() const {
+    if (!defaultEnvironment_) {
+        // 1x1 black cube: six faces in Vulkan order (+X, -X, +Y, -Y, +Z, -Z).
+        constexpr std::array<uint8_t, 24> kBlackFaces = {
+            0, 0, 0, 255,
+            0, 0, 0, 255,
+            0, 0, 0, 255,
+            0, 0, 0, 255,
+            0, 0, 0, 255,
+            0, 0, 0, 255,
+        };
+        const TextureUploadRegion region{0, 0, 0, 6, vk::Extent3D(1, 1, 1), 0, 0};
+        const TextureUpload upload{
+            std::as_bytes(std::span<const uint8_t>(kBlackFaces)),
+            std::span<const TextureUploadRegion>(&region, 1)};
+        TextureDesc desc{};
+        desc.extent      = vk::Extent3D(1, 1, 1);
+        desc.arrayLayers = 6;
+        desc.flags      |= vk::ImageCreateFlagBits::eCubeCompatible;
+        desc.format      = vk::Format::eR8G8B8A8Srgb;
+        desc.filter      = vk::Filter::eLinear;
+        defaultEnvironment_ = buildTextureGPU(upload, desc);
+    }
+    return *defaultEnvironment_;
 }
 
 void ResourceRegistry::unregister(uint32_t id) {

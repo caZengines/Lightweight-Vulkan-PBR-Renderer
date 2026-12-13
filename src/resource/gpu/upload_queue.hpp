@@ -1,4 +1,5 @@
 #pragma once
+#include "resource/gpu/texturegpu.hpp"
 #include "rhi/command/command_pool.hpp"
 #include "rhi/memory/vma_allocator.hpp"
 
@@ -31,14 +32,11 @@ class UploadQueue {
         rhi::VmaBuffer uploadBuffer(const void* data, vk::DeviceSize size,
                                     vk::BufferUsageFlags usage);
 
-        // Upload tightly packed base-level `data` for every layer into an
-        // existing image (created with eTransferDst|eSampled):
-        // Undefined → TransferDst → copy all layers → (mipmap generation if
-        // mipLevels > 1) → ShaderReadOnly. One single-time submit per stage.
-        void uploadImage(const void* data, vk::DeviceSize size,
-                         rhi::VmaImage& image, uint32_t width, uint32_t height,
-                         uint32_t mipLevels, vk::Format format, vk::Filter filter,
-                         uint32_t layerCount = 1);
+        // Upload the caller-described regions into an existing image (created
+        // with eTransferDst|eSampled): Undefined → TransferDst → copy regions →
+        // (mipmap generation when generateMips and mipLevels > 1) →
+        // ShaderReadOnly. One single-time submit per stage.
+        void uploadImage(const TextureUpload& upload, const TextureDesc& desc, rhi::VmaImage& image);
 
         [[nodiscard]] VmaAllocator allocator() const noexcept { return allocator_; }
 
@@ -49,7 +47,7 @@ class UploadQueue {
         const rhi::RhiFactory& factory_;
         VmaAllocator allocator_;
 
-        // Blit-based mip chain generation for every layer.
+        // Blit-based mip chain generation covering every array layer.
         void generateMipmaps(rhi::VmaImage& image, vk::Format format, vk::Filter filter,
                              uint32_t width, uint32_t height, uint32_t mipLevels,
                              uint32_t layerCount);

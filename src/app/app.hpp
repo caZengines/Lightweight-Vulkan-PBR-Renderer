@@ -27,7 +27,7 @@ class DescriptorSetAllocator;
 
 namespace resource {
 class UploadQueue;
-class AssetLibrary;
+class AssetRegistry;
 class ResourceRegistry;
 class ShaderLibrary;
 } // namespace resource
@@ -61,7 +61,7 @@ private:
     void initWindow();
     void initRhi();         // device, VMA, factories/messengers, command pools
     void initActionContext();
-    void initResources();   // upload queue, registry, asset library
+    void initResources();   // upload queue, registry, asset registry
     void initSamplers();
     void initContent();     // DemoScene: materials + scene objects
     void initRender();      // descriptor layout/pool, material sets, renderer
@@ -89,7 +89,7 @@ private:
 
     // --- resource (Layer 2) ---
     std::unique_ptr<resource::UploadQueue>       uploadQueue_;
-    std::unique_ptr<resource::AssetLibrary>      assetLibrary_;
+    std::unique_ptr<resource::AssetRegistry>      assetRegistry_;
     std::unique_ptr<resource::ResourceRegistry>  resourceRegistry_;
     std::unique_ptr<Sampler>                     albedoSampler_;
     std::unique_ptr<Sampler>                     normalSampler_;

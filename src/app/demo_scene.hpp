@@ -14,7 +14,7 @@ class Scene;
 }  // namespace scene
 
 namespace resource {
-class AssetLibrary;
+class AssetRegistry;
 class ResourceRegistry;
 class UploadQueue;
 }  // namespace resource
@@ -38,7 +38,7 @@ public:
     // and creates one SceneObject per primitive. The resource services and
     // samplers are composition-root pieces shared by all content.
     void build(const Sampler& albedoSampler, const Sampler& normalSampler,
-               resource::AssetLibrary& assets, resource::ResourceRegistry& registry,
+               resource::AssetRegistry& assets, resource::ResourceRegistry& registry,
                resource::UploadQueue& queue, render::MaterialRegistry& materials, VmaAllocator alloc);
 
     [[nodiscard]] const render::FrameParams& frameParams() const { return frameParams_; }
@@ -49,7 +49,7 @@ private:
     // primitives without one. Textures resolve through the asset library, so
     // shared textures upload once.
     void buildglTFdemo(const Sampler& albedoSampler, const Sampler& normalSampler,
-                       resource::AssetLibrary& assets, resource::ResourceRegistry& registry,
+                       resource::AssetRegistry& assets, resource::ResourceRegistry& registry,
                        resource::UploadQueue& queue, render::MaterialRegistry& materials, VmaAllocator alloc);
 
     // Resolves one material texture slot to an asset handle; empty handle
@@ -59,7 +59,7 @@ private:
         const resource::GltfScene& imported,
         const resource::MaterialData& material,
         resource::MaterialTextureSlot slot,
-        resource::AssetLibrary& assets) const;
+        resource::AssetRegistry& assets) const;
 
     // Resolves one texture reference independently of the base slot enum.
     // srgb selects the color-space format; clearcoat maps are always linear.
@@ -67,7 +67,7 @@ private:
         const resource::GltfScene& imported,
         const resource::TextureSlot& slot,
         bool srgb,
-        resource::AssetLibrary& assets) const;
+        resource::AssetRegistry& assets) const;
 
     const Config& config_;
     scene::Scene& scene_;

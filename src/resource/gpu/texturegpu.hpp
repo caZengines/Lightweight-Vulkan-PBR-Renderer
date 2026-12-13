@@ -1,6 +1,7 @@
 #pragma once
 
 #include "rhi/memory/vma_allocator.hpp"
+#include "vulkan/vulkan.hpp"
 
 #include <cstdint>
 #include <span>
@@ -15,39 +16,63 @@ namespace resource {
 
 class UploadQueue;
 
-enum class TextureKind : uint8_t {
-    e2D,
-    eCube
-};
-
-// Storage and sampling policy for a TextureGPU. Dimensions are taken from the
-// uploaded pixels; kind determines the image's array-layer count and view type.
+// Storage and sampling policy for a TextureGPU. extent and arrayLayers
+// describe the image; upload regions select the pixels copied into it.
 struct TextureDesc {
-    vk::Format          format = vk::Format::eUndefined;
-    vk::Filter          filter = vk::Filter::eLinear;
-    vk::ImageUsageFlags usages = vk::ImageUsageFlagBits::eTransferSrc |
+    vk::ImageType       imageType = vk::ImageType::e2D;
+    vk::Extent3D        extent{1, 1, 1};
+
+    uint32_t            arrayLayers = 1;
+    uint32_t            mipLevels   = 0; // 0 means auto compute max miplevels
+
+    vk::Format              format = vk::Format::eUndefined;
+    vk::Filter              filter = vk::Filter::eLinear;
+    vk::ImageUsageFlags     usages = vk::ImageUsageFlagBits::eTransferSrc |
                                  vk::ImageUsageFlagBits::eTransferDst |
                                  vk::ImageUsageFlagBits::eSampled;
-    TextureKind         kind = TextureKind::e2D;
-    bool                generateMips = true;
 
-    [[nodiscard]] constexpr uint32_t layerCount() const noexcept {
-        return kind == TextureKind::eCube ? 6u : 1u;
-    }
+    vk::ImageCreateFlags    flags{};
+    vk::SampleCountFlagBits samples = vk::SampleCountFlagBits::e1;
+    bool                    generateMips = true;
 
-    [[nodiscard]] constexpr vk::ImageViewType viewType() const noexcept {
-        return kind == TextureKind::eCube ? vk::ImageViewType::eCube
-                                          : vk::ImageViewType::e2D;
-    }
 };
 
-// Tightly packed base-level pixels for every layer. Cube faces use Vulkan's
-// +X, -X, +Y, -Y, +Z, -Z order and must be square.
+struct TextureViewDesc {
+    vk::ImageViewType    type = vk::ImageViewType::e2D;
+
+    vk::ImageAspectFlags aspect = vk::ImageAspectFlagBits::eColor;
+
+    uint32_t baseMipLevel  = 0;
+    uint32_t levelCount    = 1;
+
+    uint32_t baseArrayLayer = 0;
+    uint32_t layerCount     = 1;
+};
+
+// =================== -Upload Setting- ===================
+
+struct TextureUploadRegion {
+    vk::DeviceSize bufferOffset = 0;
+
+    uint32_t mipLevel = 0;
+
+    uint32_t baseArrayLayer = 0;
+    uint32_t layerCount = 1;
+
+    vk::Extent3D extent{};
+
+    uint32_t bufferRowLength = 0;
+    uint32_t bufferImageHeight = 0;
+};
+
+// Pixel bytes plus the image regions they populate. Region offsets refer to
+// data; cube faces use Vulkan's +X, -X, +Y, -Y, +Z, -Z order and must be
+// square. The spans only need to live for the TextureGPU construction call.
 struct TextureUpload {
-    std::span<const uint8_t> pixels;
-    uint32_t                 width = 0;
-    uint32_t                 height = 0;
+    std::span<const std::byte> data;
+    std::span<const TextureUploadRegion> regions;
 };
+// =========================================================
 
 // ---------------------------------------------------------------------------
 // TextureGPU — owns a sampled image and the view covering all its layers/mips.
@@ -59,25 +84,18 @@ class TextureGPU {
         TextureGPU(const TextureGPU&) = delete;
         TextureGPU& operator=(const TextureGPU&) = delete;
 
-        TextureGPU(VmaAllocator allocator, UploadQueue& uploadQueue,
-                   const rhi::RhiFactory& rhiFactory, const TextureDesc& desc,
-                   const TextureUpload& upload);
-
         [[nodiscard]] vk::ImageView view() const noexcept { return *textureImageView_; }
         [[nodiscard]] vk::Format format() const noexcept { return desc_.format; }
-        [[nodiscard]] uint32_t mipLevels() const noexcept { return mipLevels_; }
-        [[nodiscard]] uint32_t width() const noexcept { return width_; }
-        [[nodiscard]] uint32_t height() const noexcept { return height_; }
-        [[nodiscard]] TextureKind kind() const noexcept { return desc_.kind; }
-        [[nodiscard]] vk::ImageViewType viewType() const noexcept { return desc_.viewType(); }
-        [[nodiscard]] uint32_t layerCount() const noexcept { return desc_.layerCount(); }
+        [[nodiscard]] uint32_t mipLevels() const noexcept { return desc_.mipLevels; }
 
     private:
-        TextureDesc          desc_;
-        uint32_t             width_     = 0;
-        uint32_t             height_    = 0;
-        uint32_t             mipLevels_ = 1;
+        friend class ResourceRegistry;
+        TextureGPU(VmaAllocator allocator, UploadQueue& uploadQueue,
+           const rhi::RhiFactory& rhiFactory, const TextureDesc& desc,
+           const TextureUpload& upload);
 
+        
+        TextureDesc          desc_{};
         rhi::VmaImage        vmaImage_;
         vk::raii::ImageView  textureImageView_ = nullptr;
 };

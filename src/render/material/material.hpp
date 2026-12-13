@@ -105,7 +105,7 @@ class Material {
         PushConstantBlock                     pcBlock_{};
         MaterialPipelineKey                   pipelineKey_;
 
-        // Kept so the textures stay loaded (AssetLibrary reference counting).
+        // Kept so the textures stay loaded (AssetRegistry reference counting).
         SlotHandles                            handles_{};
         vk::Sampler                            texSamplerHandle_;
         vk::Sampler                            norSamplerHandle_;

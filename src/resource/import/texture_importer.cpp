@@ -1,4 +1,5 @@
 #include "resource/import/texture_importer.hpp"
+#include "resource/data/cubemap_data.hpp"
 #include "resource/data/image_data.hpp"
 
 #define STB_IMAGE_IMPLEMENTATION
@@ -6,6 +7,7 @@
 
 #include <cstddef>
 #include <stdexcept>
+#include <utility>
 
 namespace resource {
 
@@ -33,6 +35,14 @@ ImageData TextureImporter::loadFromMemory(const uint8_t* data, size_t byteCount)
     std::vector<uint8_t> rgba(pixels, pixels + rgbaByteCount);
     stbi_image_free(pixels);
     return ImageData(std::move(rgba), static_cast<uint32_t>(texWidth), static_cast<uint32_t>(texHeight));
+}
+
+CubemapData TextureImporter::loadCubemap(const std::array<std::string, 6>& facePaths) {
+    std::array<ImageData, CubemapData::kFaceCount> faces;
+    for (size_t face = 0; face < faces.size(); ++face) {
+        faces[face] = load(facePaths[face]);
+    }
+    return CubemapData(std::move(faces));
 }
 
 }  // namespace resource

@@ -5,14 +5,14 @@
 
 namespace resource {
 
-class AssetLibrary;
+class AssetRegistry;
 
 // ---------------------------------------------------------------------------
-// AssetHandle — opaque, refcounted reference to a registry-owned GPU asset.
-// A null handle (id == 0) is the Null Object: render code falls back to the
-// registry's built-in default assets (GPP Service Locator's Null service).
-// Copying a handle retains the asset; the last release unloads it from the
-// registry (refcounting lives in AssetLibrary).
+// AssetHandle — opaque, refcounted reference to a ResourceRegistry-owned GPU
+// asset. A null handle (id == 0) is the Null Object: render code falls back to
+// ResourceRegistry's built-in default assets (GPP Service Locator's Null service).
+// Copying a handle retains the asset; the last release unloads it from
+// ResourceRegistry (refcounting lives in AssetRegistry).
 //
 // AssetHandle is the CPU-side cross-layer contract: upper layers include this
 // header without pulling in GPU-side declarations.
@@ -26,7 +26,7 @@ class AssetHandle {
         AssetHandle& operator=(AssetHandle&& other) noexcept;
         ~AssetHandle();
         void swap(AssetHandle& other) noexcept {
-            std::swap(library_, other.library_);
+            std::swap(registry_, other.registry_);
             std::swap(id_, other.id_);
         }
 
@@ -36,11 +36,11 @@ class AssetHandle {
         bool operator==(const AssetHandle&) const noexcept = default;
 
     private:
-        friend class AssetLibrary;
-        AssetHandle(AssetLibrary* library, uint32_t id) noexcept;
+        friend class AssetRegistry;
+        AssetHandle(AssetRegistry* registry, uint32_t id) noexcept;
 
-        AssetLibrary* library_ = nullptr;
-        uint32_t      id_      = 0;
+        AssetRegistry* registry_ = nullptr;
+        uint32_t       id_       = 0;
 };
 
 }  // namespace resource

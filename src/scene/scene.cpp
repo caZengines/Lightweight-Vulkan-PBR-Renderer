@@ -2,8 +2,15 @@
 #include "platform/log.hpp"
 #include "scene/primitive_batching.hpp"
 #include "render/material/material.hpp"
+#include <optional>
 
 namespace scene {
+
+Scene::~Scene() {
+    objects_.clear();
+    cachedItems_.clear();
+    skybox_ = std::nullopt;
+}
 
 void Scene::addObject(std::shared_ptr<SceneObject> object) {
     objects_.emplace_back(std::move(object));

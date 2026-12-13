@@ -73,7 +73,7 @@ struct Config {
         shaderPath        = platform::PlatformUtils::assetPath(shaderPath);
         computeShaderPath = platform::PlatformUtils::assetPath(computeShaderPath);
         skyboxShaderPath  = platform::PlatformUtils::assetPath(skyboxShaderPath);
-        skyboxPaths       = platform::PlatformUtils::assetPath(std::span<const std::string, 6>{skyboxFacePaths});
+        skyboxPaths       = platform::PlatformUtils::assetPath(std::span<const std::string>(skyboxFacePaths));
     }
 };
 

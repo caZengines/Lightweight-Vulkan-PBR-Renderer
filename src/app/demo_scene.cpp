@@ -7,7 +7,7 @@
 #include "render/material/material_registry.hpp"
 #include "resource/gpu/sampler.hpp"
 #include "resource/data/vertex.hpp"
-#include "resource/asset/asset_library.hpp"
+#include "resource/asset/asset_registry.hpp"
 #include "resource/asset/resource_registry.hpp"
 #include "resource/import/texture_importer.hpp"
 #include "resource/gpu/upload_queue.hpp"
@@ -34,14 +34,14 @@ DemoScene::DemoScene(const Config& config, scene::Scene& scene)
 }
 
 void DemoScene::build(const Sampler& albedoSampler, const Sampler& normalSampler,
-                      resource::AssetLibrary& assets, resource::ResourceRegistry& registry,
+                      resource::AssetRegistry& assets, resource::ResourceRegistry& registry,
                       resource::UploadQueue& queue, render::MaterialRegistry& materials, VmaAllocator alloc) {
 
     buildglTFdemo(albedoSampler, normalSampler, assets, registry, queue, materials, alloc);
 }
 
 void DemoScene::buildglTFdemo(const Sampler& albedoSampler, const Sampler& normalSampler,
-                              resource::AssetLibrary& assets, resource::ResourceRegistry& registry,
+                              resource::AssetRegistry& assets, resource::ResourceRegistry& registry,
                               resource::UploadQueue& queue, render::MaterialRegistry& materials, VmaAllocator alloc) {
     // --- glTF scene: one SceneObject per primitive, one Material per glTF
     // material. Geometry is imported in local space with the node hierarchy
@@ -120,7 +120,7 @@ resource::AssetHandle DemoScene::resolveSlotTexture(
     const resource::GltfScene& imported,
     const resource::MaterialData& material,
     resource::MaterialTextureSlot slot,
-    resource::AssetLibrary& assets) const {
+    resource::AssetRegistry& assets) const {
     // Base color/emissive are colors (sRGB); the rest are data (linear).
     const bool colorMap = slot == resource::MaterialTextureSlot::BaseColor ||
                           slot == resource::MaterialTextureSlot::Emissive;
@@ -132,7 +132,7 @@ resource::AssetHandle DemoScene::resolveTexture(
     const resource::GltfScene& imported,
     const resource::TextureSlot& textureSlot,
     bool srgb,
-    resource::AssetLibrary& assets) const {
+    resource::AssetRegistry& assets) const {
     if (textureSlot.texture < 0 ||
         static_cast<size_t>(textureSlot.texture) >= imported.textures.size()) {
         return {};  // Material maps an empty handle to its default texture.

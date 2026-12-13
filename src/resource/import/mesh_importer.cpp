@@ -15,7 +15,7 @@
 // glTF deliberately does NOT go through this class anymore: a glTF file is a
 // scene (one material per primitive, node-transform hierarchy), which does
 // not fit the single-MeshData contract. Use resource::GltfSceneImporter and
-// wire its primitives into the scene via AssetLibrary::loadMeshData.
+// wire its primitives into the scene via AssetRegistry::loadMeshData.
 // =============================================================================
 
 namespace resource {

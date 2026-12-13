@@ -19,7 +19,7 @@ class RhiFactory;
 
 namespace resource {
 
-class AssetLibrary;
+class AssetRegistry;
 class ResourceRegistry;
 
 // ---------------------------------------------------------------------------
@@ -49,7 +49,7 @@ class MeshGPU {
 // ---------------------------------------------------------------------------
 // ResourceRegistry — owns the GPU assets (id → MeshGPU/TextureGPU) and the
 // built-in 1×1 fallback textures (Null Object defaults). Creation (GPU upload)
-// goes through UploadQueue; path caching/refcounting lives in AssetLibrary.
+// goes through UploadQueue; path caching/refcounting lives in AssetRegistry.
 // ---------------------------------------------------------------------------
 class ResourceRegistry {
     public:
@@ -59,7 +59,7 @@ class ResourceRegistry {
         ResourceRegistry& operator=(const ResourceRegistry&) = delete;
 
         // --- GPU resource factories (upload through UploadQueue) ---
-        // Returns the registry id; wrap into an AssetHandle via AssetLibrary.
+        // Returns the registry id; wrap into an AssetHandle via AssetRegistry.
         uint32_t createMeshGPU(const MeshData& data);
         // Generic path: upload supplies tightly packed pixels for every layer.
         uint32_t createTextureGPU(const TextureUpload& upload, const TextureDesc& desc);
@@ -75,7 +75,10 @@ class ResourceRegistry {
         const TextureGPU& defaultAlbedo() const;
         const TextureGPU& defaultNormal() const;
 
-        // Remove the GPU asset for `id` (called by AssetLibrary on last release).
+        // --- default environment (Null Object defaults)---
+        const TextureGPU& defaultEnvironment() const;
+
+        // Remove the GPU asset for `id` (called by AssetRegistry on last release).
         void unregister(uint32_t id);
 
         VmaAllocator allocator() const { return allocator_; }
@@ -95,6 +98,7 @@ class ResourceRegistry {
 
         mutable std::unique_ptr<TextureGPU> defaultAlbedo_;
         mutable std::unique_ptr<TextureGPU> defaultNormal_;
+        mutable std::unique_ptr<TextureGPU> defaultEnvironment_;
 };
 
 }  // namespace resource

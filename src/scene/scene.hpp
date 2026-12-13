@@ -16,6 +16,7 @@ namespace scene {
 // mesh/material/instance-stream handles only.
 class Scene {
 public:
+    ~Scene();
     void addObject(std::shared_ptr<SceneObject> object);
 
     void setSkybox(std::optional<Skybox> skybox) { skybox_ = skybox; } 

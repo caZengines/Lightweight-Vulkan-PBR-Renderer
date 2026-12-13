@@ -4,7 +4,7 @@
 namespace scene {
 
 struct Skybox{
-    resource::AssetHandle environment{}; // equirectangular 2D, sRGB
+    resource::AssetHandle environment{}; // cube environment, sRGB
 };
 
 } // namespace scene
