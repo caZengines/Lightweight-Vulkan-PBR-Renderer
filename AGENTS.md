@@ -4,7 +4,7 @@
 >
 > 历史设计记录见 `docs/`：`pipeline-descriptor-refactor-plan.md`（描述符/管线重构，主体已落地）、
 > `light-system-plan.md`（多光源，未实施）、`future-architecture.md`（RT 模式 / shader 模块化 / 热重载，未实施）、
-> `skybox-runtime-plan.md`（skybox + runtime 控制面，未实施；**§11 是 ImGui 接入的跨阶段约束**，动渲染录制路径前先读）。
+> `skybox-runtime-plan.md`（skybox + runtime 控制面方案；资源层 cubemap 准备已落地，见 §12；渲染/控制面未实施；**§11 是 ImGui 接入的跨阶段约束**，动渲染录制路径前先读）。
 
 ## 1. 项目定位
 
@@ -60,9 +60,9 @@ Layer 0  rhi/        Vulkan 封装：设备/交换链/VMA/描述符/命令池   
 | 层 | 子目录 |
 |---|---|
 | `src/app/` | 扁平：`app` `config` `game_loop` `action_context` `camera_controller` `demo_scene` |
-| `src/scene/` | 扁平：`scene` `scene_object` `transform` `camera` `camera_manager` |
-| `src/render/` | 根：`renderer.*`（层入口）· `material/`（材质子系统：`material`（材质数据+Set1 写入）、`material_registry`（材质唯一属主+稳定 id）、`material_pipeline_key`（header-only：UV 特化变体键））· `gpu/`（渲染层自建常驻 GPU 数据，现为 `InstanceBuffer`）· `frame/`（每帧轮转状态与跨层契约：`frame_resources` `frame_uniforms` `render_item` `render_settings` `render_target`）· `pass/`（`pass` 抽象、`raster_pass`、`command_recorder`）· `pipeline/`（光栅管线族 + 两族共用：`graphics_pipeline`+spec、`pipeline_base`、`graphics_pipeline_library`、`pipeline_layout_library`、`shader_stage`）· `compute/`（计算管线族：`compute_pipeline`+spec、`compute_pipeline_library`、`compute_pass`、`compute_resources`）· `descriptor/`（`descriptor_budget`、`descriptor_set_layout_library`） |
-| `src/resource/` | `import/`（`gltf_importer` `mesh_importer` `texture_importer`）· `data/`（`mesh_data` `image_data` `vertex`）· `asset/`（`asset_handle` `asset_library` `resource_registry`）· `gpu/`（`upload_queue` `shader_library` `sampler`） |
+| `src/scene/` | 扁平：`scene` `scene_object` `transform` `camera` `camera_manager` `skybox` |
+| `src/render/` | 根：`renderer.*`（层入口）· `material/`（材质子系统：`material`（材质数据+Set1 写入）、`material_registry`（材质唯一属主+稳定 id）、`material_pipeline_key`（header-only：UV 特化变体键））· `gpu/`（渲染层自建常驻 GPU 数据，现为 `InstanceBuffer`）· `frame/`（每帧轮转状态与跨层契约：`frame_resources` `frame_uniforms` `render_item` `render_settings` `render_target` `skybox_view`）· `pass/`（`pass` 抽象、`raster_pass`、`command_recorder`）· `pipeline/`（光栅管线族 + 两族共用：`graphics_pipeline`+spec、`pipeline_base`、`graphics_pipeline_library`、`pipeline_layout_library`、`shader_stage`）· `compute/`（计算管线族：`compute_pipeline`+spec、`compute_pipeline_library`、`compute_pass`、`compute_resources`）· `descriptor/`（`descriptor_budget`、`descriptor_set_layout_library`） |
+| `src/resource/` | `import/`（`gltf_importer` `mesh_importer` `texture_importer`）· `data/`（`mesh_data` `image_data` `cubemap_data` `vertex`）· `asset/`（`asset_handle` `asset_registry` `resource_registry`）· `gpu/`（`upload_queue` `shader_library` `sampler`） |
 | `src/rhi/` | `device/`（`vulkan_device` `debug_messenger` `rhi_factory` `render_context`）· `present/`（`surface` `swapchain`）· `descriptor/`（`descriptor_binding` `descriptor_set_id` `descriptor_write` `descriptor_set_allocator` `descriptor_writer`）· `memory/`（`vma_allocator`）· `command/`（`command_pool`） |
 | `src/platform/` | `window` `input` `log` `utils` `cpu` · `src/main/main.cpp` 只构造 `app::App` · `src/extern/` 为 vendored C 源码，不要改 |
 
@@ -109,10 +109,10 @@ Layer 0  rhi/        Vulkan 封装：设备/交换链/VMA/描述符/命令池   
 ### resource/
 | 模块 | 职责 / 契约 |
 |---|---|
-| `MeshData/ImageData` + `MeshImporter/TextureImporter` | CPU 资产与解析（OBJ、glTF 2.0 via tinygltf、stb 贴图）；`MeshData::postProcess()` 去重/法线/切线 |
+| `MeshData/ImageData/CubemapData` + `MeshImporter/TextureImporter` | CPU 资产与解析（OBJ、glTF 2.0 via tinygltf、stb 贴图、六面 cube 图）；`MeshData::postProcess()` 去重/法线/切线；`CubemapData` 校验六面并展平为 layer-major RGBA8 |
 | `resource::UploadQueue` | 单次提交上传（staging→device）、mipmap 生成；自持 allocator；**目标 buffer 必须带 `eTransferDst`** |
-| `resource::ResourceRegistry` | GPU 资产唯一属主（id→MeshGPU/TextureGPU）+ 内建 1×1 默认纹理（Null Object） |
-| `resource::AssetLibrary` + `AssetHandle` | 路径缓存 + 引用计数；空句柄（id=0）即 Null Object；`asset_handle.hpp` 为纯 CPU 头 |
+| `resource::ResourceRegistry` | GPU 资产唯一属主（id→MeshGPU/TextureGPU）+ 内建 1×1 默认纹理与 1×1 黑色 cube 环境（Null Object） |
+| `resource::AssetRegistry` + `AssetHandle` | 路径缓存 + 引用计数；单图与六面 cube（`loadCubemap`）分开缓存；空句柄（id=0）即 Null Object；`asset_handle.hpp` 为纯 CPU 头 |
 | `resource::ShaderLibrary` | SPIR-V 唯一读取入口 + SPIRV-Reflect 反射（binding、push constant、入口点、stage） |
 | `resource::Sampler` | 采样器包装（albedo 重复寻址 / normal 各向异性） |
 
@@ -122,6 +122,7 @@ Layer 0  rhi/        Vulkan 封装：设备/交换链/VMA/描述符/命令池   
 | `render::Renderer` | **仅帧编排**：`beginFrame() → record(ctx, items) → endFrame(ctx)`；持 `Dependencies` 聚合；swapchain 重建；内嵌 `PresentTimingController` |
 | `render::FrameResources` | 每帧轮转状态属主：UBO×2、Set0、命令缓冲、binary+timeline 同步；`kMaxFramesInFlight = 2` |
 | `render::RenderItem` | 场景↔渲染契约：扁平 POD（MeshGPU\*、Material\*、InstanceBuffer\*、firstInstance、instanceCount、worldCenter），无 Vulkan 类型；blend 材质由场景按实例拆分（instanceCount=1）供 renderer 深度排序 |
+| `render::SkyboxView` | 场景↔渲染的 skybox 契约：非拥有 `TextureGPU*` + sampler + intensity/rotation；只在帧内有效 |
 | `render::Material` | 材质数据 + Set1 的两个**数组值**（maps/samplers，按 `MaterialTextureSlot` 索引）+ push constant 块；不拥有 set（持 id + 裸句柄）；只能由 `MaterialRegistry` 创建 |
 | `render::MaterialRegistry` | 材质唯一属主：按创建序分配稠密 `MaterialId`（从 0 递增），材质指针终身稳定；不持有 Set1（组合根分配后经 `attachSet` 挂上） |
 | `render::MaterialPipelineKey` | 材质 UV 变体键：`MaterialUvSlot` 位掩码 + `makeMaterialPipelineKey()`（`Material` 构造时计算）+ `uvSetFromKey()`；与 `GraphicsPipelineSpec` 的特化常量共同选择光栅管线变体 |
@@ -141,6 +142,7 @@ Layer 0  rhi/        Vulkan 封装：设备/交换链/VMA/描述符/命令池   
 | 模块 | 职责 / 契约 |
 |---|---|
 | `scene::Scene` | 对象列表属主；`collectRenderItems()` 直产 `std::span<const RenderItem>`（dirty 缓存，帧间零分配；opaque 一对象一 item，blend 一实例一 item）；`invalidateItems()` 标记缓存失效 |
+| `scene::Skybox` | 纯数据环境句柄（`AssetHandle`）；可见性/强度/旋转归 runtime，不在此结构 |
 | `scene::SceneObject` | 纯数据可绘制体：mesh 句柄（保活）+ `Material*` + `Transform` + 本地实例数组 + 每实例世界 AABB 中心（`setInstances()` 与 world 矩阵一起快照；local 中心来自 `GltfPrimitive::aabbCenter`）；`setInstances()` 合成 world 矩阵并经 UploadQueue 上传 |
 | `scene::Transform` | TRS + `toMatrix()`；`worldMatrix()` dirty 懒缓存 |
 | `scene::Camera` | 球坐标相机纯数学（orbit/move/zoom/view/projection），自带投影参数 |
@@ -188,7 +190,7 @@ Layer 0  rhi/        Vulkan 封装：设备/交换链/VMA/描述符/命令池   
 ```
 装配（App 构造，自下而上）
 window → VulkanDevice → VMA → RhiFactory → DebugMessenger/Surface → CommandPools(graphics/compute/transient)
-      → UploadQueue → ResourceRegistry → AssetLibrary → Samplers
+      → UploadQueue → ResourceRegistry → AssetRegistry → Samplers
       → ShaderLibrary → DescriptorSetLayoutLibrary → PoolBudgetBuilder → DescriptorSetAllocator
       → MaterialRegistry + DemoScene.build()（材质注册 + SceneObject + InstanceBuffer 上传）
       → 每材质（按 registry 顺序）：allocate Set1 → descriptorWrites() → writeAll → attachSet
@@ -203,7 +205,7 @@ pollEvents → input.poll → actions_.update(input) → CameraController::updat
           → CommandRecorder::end(→PresentSrc)
   endFrame: paceBeforeSubmit → submit(timeline+binary) → present(present timing) → OOR/suboptimal⇒重建
 
-资产：loadMesh/loadImage → Importer → MeshData/ImageData → ResourceRegistry.create*GPU（UploadQueue）→ AssetHandle
+资产：loadMesh/loadImage/loadCubemap → Importer → MeshData/ImageData/CubemapData → ResourceRegistry.create*GPU（UploadQueue）→ AssetHandle
 ```
 
 ## 7. 编码规范（强制）
@@ -228,6 +230,7 @@ pollEvents → input.poll → actions_.update(input) → CameraController::updat
 ## 8. 当前状态与待办
 
 - ✅ 分层、描述符子系统（手工 Set0 + 反射 Set1+ + 池预算 + 表驱动写入）、光栅/计算两族管线、present timing 限帧、输入语义动作层。
+- ✅ 资源层 cubemap 准备（`CubemapData` / `AssetRegistry::loadCubemap` / 默认黑色 cube 环境）；skybox 渲染与 runtime 控制面仍未实施（见 `docs/skybox-runtime-plan.md` §12）。
 - ⏳ **多光源**（`docs/light-system-plan.md`）：当前只有单个 `Light`（UBO 内联），灯数组需要新增 Set0 binding + 预算 + 反射校验流程。
 - ⏳ **计算队列拆分**（README TODO #1）：目前 compute 与 graphics 共用一个队列，compute 只是录进同一帧命令缓冲。
 - ⏳ **FRR 限帧改进**（README TODO #2）：目标帧率不整除刷新率时会有周期性顿挫；计划用 present-timing 的累计误差 + `vkGetPastPresentationTimingEXT` 回馈修正。

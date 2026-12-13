@@ -14,5 +14,5 @@ public struct UniformBuffer {
 };
 
 public[[vk::binding(0, 0)]] ConstantBuffer<UniformBuffer> ubo;
-public[[vk::binding(1, 0)]] texture2D environmentMap;
+public[[vk::binding(1, 0)]] TextureCube environmentMap;
 public[[vk::binding(2, 0)]] SamplerState environmentSampler;
