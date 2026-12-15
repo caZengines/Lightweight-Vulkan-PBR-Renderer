@@ -1,20 +1,18 @@
 #pragma once
 
 #include <vulkan/vulkan.hpp>
-namespace resource { 
-class TextureGPU; 
-
+namespace resource {
+class MeshGPU;
 } // namespace resource
 
 namespace render {
 
 struct SkyboxView {
-    const resource::TextureGPU* environment = nullptr;  // non-owning; scene handle keeps it alive
-    vk::Sampler                 sampler{};
-    float                       intensity       = 1.0f;
-    float                       rotationRadians = 0.0f;
+    const resource::MeshGPU* cubeMesh = nullptr;  // non-owning; scene handle keeps it alive
+    float                    intensity       = 1.0f;
+    float                    rotationRadians = 0.0f;
 
-    [[nodiscard]] bool valid() const noexcept { return environment && sampler; }
+    [[nodiscard]] bool valid() const noexcept { return cubeMesh != nullptr; }
 };
 
 }  // namespace render

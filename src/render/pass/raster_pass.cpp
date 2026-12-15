@@ -4,14 +4,15 @@
 #include "render/material/material.hpp"
 #include "render/pipeline/graphics_pipeline.hpp"
 #include "resource/asset/resource_registry.hpp"
+#include "vulkan/vulkan.hpp"
 
 #include <array>
 #include <cassert>
 
 namespace render {
 
-RasterPass::RasterPass(std::span<const RasterBucket> buckets, const ParticleDraw& particles)
-    : buckets_(buckets), particles_(particles) {}
+RasterPass::RasterPass(RasterPassInput& input)
+    : input_(input) {}
 
 void RasterPass::record(const PassContext& ctx) const {
     assert(ctx.target.valid());
@@ -52,9 +53,19 @@ void RasterPass::record(const PassContext& ctx) const {
     ctx.cmd.setScissor(0, vk::Rect2D(vk::Offset2D(0, 0), ctx.target.extent));
 
     BindCache binder{};
-    const Material* boundMaterial = nullptr;
 
-    for (const RasterBucket& bucket : buckets_) {
+    if (input_.skybox && input_.skybox->pipeline && input_.skybox->mesh) {
+        const SkyboxDraw& sky = *input_.skybox;
+        binder.bind(ctx, *sky.pipeline);
+        
+        ctx.cmd.bindVertexBuffers(0, {sky.mesh->vertexBuffer()}, {0});
+        ctx.cmd.bindIndexBuffer(sky.mesh->indexBuffer(), 0, vk::IndexType::eUint32);
+        ctx.cmd.drawIndexed(sky.mesh->indexCount(), 1, 0, 0, 0);
+    }
+
+    const Material* boundMaterial = nullptr;
+    const auto buckets = input_.buckets;
+    for (const RasterBucket& bucket : buckets) {
         if (!bucket.pipeline || bucket.items.empty()) continue;
 
         binder.bind(ctx, *bucket.pipeline);
@@ -91,14 +102,14 @@ void RasterPass::record(const PassContext& ctx) const {
                                 item.firstInstance);
         }
     }
-    if(particles_.pipeline && particles_.vertexCount > 0) {
-        binder.bind(ctx, *particles_.pipeline);
+    if(input_.particles.pipeline && input_.particles.vertexCount > 0) {
+        binder.bind(ctx, *input_.particles.pipeline);
         ctx.cmd.bindDescriptorSets(vk::PipelineBindPoint::eGraphics,
-                                   particles_.pipeline->layout(),
+                                   input_.particles.pipeline->layout(),
                                    2,
-                                   particles_.set,
+                                   input_.particles.set,
                                    nullptr);
-        ctx.cmd.draw(particles_.vertexCount, 1, 0, 0);
+        ctx.cmd.draw(input_.particles.vertexCount, 1, 0, 0);
     }
 
     ctx.cmd.endRendering();

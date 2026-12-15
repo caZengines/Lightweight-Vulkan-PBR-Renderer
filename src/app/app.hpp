@@ -6,9 +6,12 @@
 #include "config.hpp"
 #include "platform/input.hpp"
 #include "platform/log.hpp"
+#include "render/frame/frame_input.hpp"
 #include "render/material/material_registry.hpp"
+#include "resource/gpu/sampler.hpp"
 #include "rhi/memory/vma_allocator.hpp"
 #include "rhi/device/vulkan_device.hpp"
+#include "runtime.hpp"
 #include "scene/camera_manager.hpp"
 #include "scene/scene.hpp"
 #include <memory>
@@ -66,6 +69,8 @@ private:
     void initContent();     // DemoScene: materials + scene objects
     void initRender();      // descriptor layout/pool, material sets, renderer
 
+    render::FrameInput makeFrameInput() const ;
+
     // --- configuration, window & input (Layer 1) ---
     Config                            config_{};
     platform::Input                   input_{};
@@ -75,6 +80,7 @@ private:
     // --- camera: scene-layer math + app-side input mapping ---
     scene::CameraManager                       cameraManager_{};
     ActionContext                              actions_{};
+    Runtime                                    runtime_{};
     CameraController                           cameraController_{cameraManager_};
 
     // --- rhi (Layer 0) ---
@@ -93,6 +99,7 @@ private:
     std::unique_ptr<resource::ResourceRegistry>  resourceRegistry_;
     std::unique_ptr<Sampler>                     albedoSampler_;
     std::unique_ptr<Sampler>                     normalSampler_;
+    std::unique_ptr<Sampler>                     environmentSampler_;
     std::unique_ptr<resource::ShaderLibrary>     shaderLibrary_;
     
     // The descriptor pool lives in rhi but is owned here: it must outlive both

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "render/frame/frame_input.hpp"
 #include "render/pass/raster_pass.hpp"
 #include <array>
 #include <chrono>
@@ -13,7 +14,6 @@
 
 #include <vulkan/vulkan_raii.hpp>
 
-#include "render/frame/frame_uniforms.hpp"
 #include "render/frame/render_item.hpp"
 #include "render/frame/render_settings.hpp"
 #include "render/frame/render_target.hpp"
@@ -22,6 +22,7 @@
 #include "rhi/device/render_context.hpp"
 #include "rhi/descriptor/descriptor_set_allocator.hpp"
 #include "rhi/memory/vma_allocator.hpp"
+#include "rhi/present/swapchain.hpp"
 
 namespace platform {
 class Window;
@@ -54,6 +55,7 @@ class GraphicsPipelineLibrary;
 class ComputePipeline;
 class ComputePipelineLibrary;
 class LayoutSet;
+class FrameInput;
 
 // Present-timing support as reported by
 // vkGetPhysicalDeviceSurfaceCapabilities2KHR for the window's surface. Device
@@ -89,23 +91,23 @@ public:
         rhi::CommandPool&                           graphicsPool;
         resource::UploadQueue&                      queue;
         scene::CameraManager&                       cameras;         // active() is read each frame
-        FrameParams                                 frameParams;     // light from the content layer
+        const RuntimeSettings&                      settings;
         const vk::raii::SurfaceKHR&                 surface;
         platform::Window&                           window;
         std::string_view                            spirvPath;       // absolute, from app::Config
-        std::string_view                            computeSpirvPath;  
         std::string_view                            skyboxSpirvPath;
+        std::string_view                            computeSpirvPath;  
         const rhi::RhiFactory&                      factory;
     };
 
-    explicit Renderer(Dependencies deps, const RenderSettings& settings);
+    explicit Renderer(Dependencies deps);
     ~Renderer();
 
     bool framebufferResized = false;   // written by the app's window-resize hook
 
     // Waits for the slot fence and acquires a swapchain image; returns nullopt
     // when the frame is skipped because the swapchain is being recreated.
-    [[nodiscard]] std::optional<FrameContext> beginFrame();
+    [[nodiscard]] std::optional<FrameContext> beginFrame(const FrameInput& input);
 
     void record(FrameContext& ctx, std::span<const RenderItem> items);
     void endFrame(const FrameContext& ctx);
@@ -115,6 +117,8 @@ public:
 private:
     void createPipelines();
     void ensureRasterPipelines(const RenderTarget& target);
+    [[nodiscard]] const GraphicsPipeline* skyboxPipelineFor(const RenderTarget& target);
+    [[nodiscard]] const GraphicsPipeline* particlePipelineFor(const RenderTarget& target);
     [[nodiscard]] const GraphicsPipeline* rasterPipelineFor(
         MaterialPipelineKey key, bool blend, const RenderTarget& target);
     void fillUniformBuffer(uint32_t frame);
@@ -125,12 +129,14 @@ private:
     const vk::raii::SurfaceKHR&   surface_;
     RenderContext                 rct_;
     scene::CameraManager&         cameras_;
-    FrameParams                   frameParams_;
     rhi::CommandPool&             graphicsPool_;
     resource::UploadQueue&        queue_;
     const rhi::RhiFactory&        rhiFactory_;
-    RenderSettings                settings_;
+    const RuntimeSettings&        settings_;
+    FrameInput                    frameInput_{};
+    rhi::SwapchainSettings        swapchainSettings_{};
     std::string_view              spirvPath_;
+    std::string_view              skyboxSpirvPath_;
     std::string_view              computeSpirvPath_;
     rhi::DescriptorSetAllocator&  descriptorSets_;
     const resource::ShaderLibrary& shaders_;
@@ -153,12 +159,13 @@ private:
 
     const LayoutSet*          layouts_         = nullptr;
     const PipelineLayout*     graphicsLayout_  = nullptr;
+    const PipelineLayout*     skyboxLayout_    = nullptr;
     RasterVariants            rasterVariants_{};
     std::vector<RasterBucket> rasterBuckets_;
     // Blend items copied out of the scene's immutable draw list so they can be
     // depth-sorted per frame; rasterBuckets_ views into this storage.
     std::vector<RenderItem>   blendDrawItems_;
-    const GraphicsPipeline*   environmentpipeline_ = nullptr;
+    const GraphicsPipeline*   skyboxPipeline_      = nullptr;
     const GraphicsPipeline*   particlePipeline_    = nullptr;
     const ComputePipeline*    computePipeline_     = nullptr;
 

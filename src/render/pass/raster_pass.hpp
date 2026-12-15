@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <span>
 
 #include "render/frame/render_item.hpp"
@@ -23,17 +24,27 @@ struct ParticleDraw {
     uint32_t                vertexCount = 0;
 };
 
+struct SkyboxDraw {
+    const GraphicsPipeline* pipeline = nullptr;
+    const resource::MeshGPU* mesh = nullptr; 
+};
+
+struct RasterPassInput {
+    std::optional<SkyboxDraw> skybox;
+    std::span<const RasterBucket> buckets;
+    ParticleDraw particles;
+};
+
 // Dynamic-rendering graphics pass.
 // Depends on render::GraphicsPipeline, render::Material and render::RenderTarget.
 class RasterPass final : public Pass {
 public:
-    explicit RasterPass(std::span<const RasterBucket> buckets, const ParticleDraw& particles);
+    explicit RasterPass(RasterPassInput& input);
 
     void record(const PassContext& ctx) const override;
 
 private:
-    std::span<const RasterBucket> buckets_;
-    const ParticleDraw&                 particles_;                                    
+    RasterPassInput& input_;                
 };
 
 }  // namespace render

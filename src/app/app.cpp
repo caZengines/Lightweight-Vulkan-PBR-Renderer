@@ -5,6 +5,7 @@
 #include "platform/window.hpp"
 #include "platform/input.hpp"
 #include "platform/log.hpp"
+#include "render/frame/frame_input.hpp"
 #include "rhi/command/command_pool.hpp"
 #include "rhi/present/surface.hpp"
 #include "rhi/device/render_context.hpp"
@@ -28,6 +29,7 @@
 #include "vulkan/vulkan.hpp"
 
 #include <array>
+#include <memory>
 #include <span>
 #include <stdexcept>
 #include <string_view>
@@ -97,10 +99,11 @@ void App::run() {
     GameLoop loop(*window_, input_);
     loop.setUpdate([this](float deltaTime) {
         actions_.update(input_);
+        runtime_.update(actions_, deltaTime);
         cameraController_.update(actions_, input_, deltaTime);
     });
     loop.setFrame([this] {
-        if (auto frame = renderer_->beginFrame()) {
+        if (auto frame = renderer_->beginFrame(makeFrameInput())) {
             // Scene produces the draw list (cached; no per-frame allocation).
             renderer_->record(*frame, scene_.collectRenderItems());
             renderer_->endFrame(*frame);
@@ -175,6 +178,7 @@ void App::initActionContext() {
     actions_.bind(MB::Middle, F::Shift, A::cameraPan, T::Hold, M::Default);
     actions_.bind(MB::Middle, A::OrbitalRotation, T::Hold, M::Default);
     actions_.bind(K::KP5, A::toggleProjection, T::OneShot, M::Default);
+    actions_.bind(K::F6, A::toggleSkybox, T::OneShot, M::Default);
 
     // Roam movement — the action layer gates these to the walk gesture.
     actions_.bind(K::W, A::moveForward,  T::Hold, M::Walk);
@@ -218,6 +222,19 @@ void App::initSamplers() {
               .setUnnormalizedCoordinates(vk::False)
               .setBorderColor(vk::BorderColor::eIntOpaqueBlack);
     normalSampler_ = std::make_unique<Sampler>(vulkanDevice_.device, normalInfo);
+
+    vk::SamplerCreateInfo environmentInfo{};
+    environmentInfo.setMagFilter(vk::Filter::eLinear).setMinFilter(vk::Filter::eLinear)
+                   .setAddressModeU(vk::SamplerAddressMode::eClampToEdge).setAddressModeV(vk::SamplerAddressMode::eClampToEdge).setAddressModeW(vk::SamplerAddressMode::eClampToEdge)
+                   .setMipmapMode(vk::SamplerMipmapMode::eLinear)
+                   .setMipLodBias(0.0f).setMaxLod(vk::LodClampNone).setMinLod(0.0f)
+                   .setAnisotropyEnable(vk::True)
+                   .setMaxAnisotropy(1.0f)
+                   .setUnnormalizedCoordinates(vk::False)
+                   .setCompareEnable(vk::False)
+                   .setBorderColor(vk::BorderColor::eFloatOpaqueBlack)
+                   .setFlags({});
+    environmentSampler_ = std::make_unique<Sampler>(vulkanDevice_.device, environmentInfo);
 }
 
 void App::initContent() {
@@ -268,7 +285,6 @@ void App::initRender() {
     const vk::SampleCountFlagBits chosenMsaa =
         pickMsaaCount(vulkanDevice_.physicalDevice, config_.msaaSamples);
     vulkanDevice_.msaaSamples = chosenMsaa;
-    const render::RenderSettings settings{chosenMsaa, config_.preferredPresentMode, config_.targetFPS};
 
     RenderContext rctForRenderer = vulkanDevice_.renderContext();
     render::Renderer::Dependencies deps{
@@ -280,14 +296,37 @@ void App::initRender() {
         .graphicsPool     = *graphicsCommandPool_,
         .queue            = *uploadQueue_,
         .cameras          = cameraManager_,
-        .frameParams      = demoScene_.frameParams(),
+        .settings         = runtime_.settings(),
         .surface          = surface_->handle(),
         .window           = *window_,
         .spirvPath        = config_.shaderPath,
+        .skyboxSpirvPath  = config_.skyboxShaderPath,
         .computeSpirvPath = "",//config_.computeShaderPath,
         .factory          = *rhiFactory_,
     };
-    renderer_ = std::make_unique<render::Renderer>(std::move(deps), settings);
+    renderer_ = std::make_unique<render::Renderer>(std::move(deps));
+}
+
+render::FrameInput App::makeFrameInput() const {
+    render::FrameInput frameInput{};
+
+    const auto& s = runtime_.settings();
+    const auto& sky = scene_.skybox();
+    const bool hasEnvironment = sky && sky->environment.valid();
+    frameInput.environment = render::EnvironmentView{
+        .texture = hasEnvironment
+            ? &resourceRegistry_->texture(sky->environment)
+            : &resourceRegistry_->defaultEnvironment(),
+        .sampler = environmentSampler_->getSampler(),
+    };
+    if (s.skybox.visible && hasEnvironment && sky->cubeMesh.valid()) {
+        frameInput.skybox = render::SkyboxView{
+            .cubeMesh = &resourceRegistry_->mesh(sky->cubeMesh),
+            .intensity = s.skybox.intensity,
+            .rotationRadians = s.skybox.rotationRadians,
+        };
+    }
+    return frameInput;
 }
 
 }  // namespace app

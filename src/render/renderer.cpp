@@ -2,6 +2,7 @@
 #include "material/material_pipeline_key.hpp"
 #include "platform/log.hpp"
 #include "platform/cpu.h"
+#include "resource/gpu/texturegpu.hpp"
 #include "rhi/device/rhi_factory.hpp"
 
 
@@ -30,6 +31,7 @@
 #include "render/frame/frame_resources.hpp"
 #include "render/frame/frame_uniforms.hpp"
 #include "render/frame/render_target.hpp"
+#include "render/frame/frame_input.hpp"
 #include "render/pass/pass.hpp"
 #include "render/pass/raster_pass.hpp"
 #include "render/compute/compute_pass.hpp"
@@ -242,17 +244,17 @@ uint64_t Renderer::PresentTimingController::computeVRRTargetTime(uint64_t durati
 // ----------------------  renderer  -------------------------------
 // =================================================================
 
-Renderer::Renderer(Dependencies deps, const RenderSettings& settings)
+Renderer::Renderer(Dependencies deps)
     : window_(deps.window),
       surface_(deps.surface),
       rct_(deps.rct),
       cameras_(deps.cameras),
-      frameParams_(deps.frameParams),
       graphicsPool_(deps.graphicsPool),
       queue_(deps.queue),
       rhiFactory_(deps.factory),
-      settings_(settings),
+      settings_(deps.settings),
       spirvPath_(deps.spirvPath),
+      skyboxSpirvPath_(deps.skyboxSpirvPath),
       computeSpirvPath_(deps.computeSpirvPath),
       descriptorSets_(deps.descriptorSets),
       shaders_(deps.shaders),
@@ -260,11 +262,13 @@ Renderer::Renderer(Dependencies deps, const RenderSettings& settings)
     if (!setLayoutLibrary_) {
         throw std::invalid_argument("Renderer requires a DescriptorSetLayoutLibrary");
     }
+    swapchainSettings_.msaaSamples = settings_.display.msaaSamples;
+    swapchainSettings_.preferredPresentMode = settings_.display.preferredPresentMode;
 
     pipelineLayouts_ = std::make_unique<PipelineLayoutLibrary>(rct_, *setLayoutLibrary_);
 
     swapchain_ = std::make_unique<rhi::Swapchain>(rct_, deps.alloc, surface_, window_,
-                                                  rhiFactory_, settings_);
+                                                  rhiFactory_, swapchainSettings_);
 
     presentController.setSurfaceSupport(toSurfaceSupport(swapchain_->timingCapabilities()));
 
@@ -324,6 +328,13 @@ void Renderer::createPipelines() {
     graphicsPipelines_ = std::make_unique<GraphicsPipelineLibrary>(rct_.device, shaders_);
     computePipelines_  = std::make_unique<ComputePipelineLibrary>(rct_.device, shaders_);
 
+    // The skybox shader declares only the global Set 0, so it gets a Set-0-only
+    // pipeline layout.
+    if (!skyboxSpirvPath_.empty()) {
+        const std::array<std::string_view, 1> skyboxPaths{skyboxSpirvPath_};
+        skyboxLayout_ = &pipelineLayouts_->getFor(skyboxPaths);
+    }
+
     if (!computeSpirvPath_.empty()) {
         const PipelineLayout& computeLayout =
             pipelineLayouts_->getFor(layoutPaths, computePushConstants);
@@ -371,23 +382,6 @@ void Renderer::createPipelines() {
                 "[renderer] specialization constant id=" + std::to_string(id) + " OK");
         }
     }
-    // just for test particle render, it should be cleared at a after time
-    if(computePipeline_) {    
-        GraphicsPipelineSpec particleSpec;
-        particleSpec.colorFormat = swapchain_->getSurfaceFormat().format;  
-        particleSpec.depthFormat = swapchain_->depthFormat();
-        particleSpec.msaaSamples = settings_.msaaSamples;
-        particleSpec.topology    = vk::PrimitiveTopology::ePointList;
-        particleSpec.cullMode    = {};
-        particleSpec.depthTest   = true;
-        particleSpec.depthWrite  = false;
-        particleSpec.blendEnable = false;        
-        particleSpec.vertEntry   = "particleVertMain";
-        particleSpec.fragEntry   = "particleFragMain";
-        particleSpec.vertexLayout = {};
-        particlePipeline_ = &graphicsPipelines_->get(graphicsLayout, spirvPath_, particleSpec);
-    }
-
     recorder_ = std::make_unique<CommandRecorder>(rhiFactory_);
 }
 
@@ -398,6 +392,10 @@ void Renderer::ensureRasterPipelines(const RenderTarget& target) {
         return;
     }
     for (auto& row : rasterVariants_.pipelines) row.fill(nullptr);
+    // Skybox and particle pipelines also depend on the target formats/sample
+    // count; rebuild them lazily against the new target.
+    skyboxPipeline_   = nullptr;
+    particlePipeline_ = nullptr;
     rasterVariants_.colorFormat = target.colorFormat;
     rasterVariants_.depthFormat = target.depthFormat;
     rasterVariants_.samples     = target.samples;
@@ -407,6 +405,48 @@ void Renderer::ensureRasterPipelines(const RenderTarget& target) {
             std::to_string(static_cast<int>(target.colorFormat)) +
             " depth=" + std::to_string(static_cast<int>(target.depthFormat)) +
             " samples=" + std::to_string(static_cast<int>(target.samples)));
+}
+
+const GraphicsPipeline* Renderer::skyboxPipelineFor(const RenderTarget& target) {
+    if (skyboxPipeline_) return skyboxPipeline_;
+    if (!skyboxLayout_) return nullptr;
+
+    GraphicsPipelineSpec spec{};
+    spec.colorFormat = target.colorFormat;
+    spec.depthFormat = target.depthFormat;
+    spec.msaaSamples = target.samples;
+    spec.vertexLayout = skyboxVertexLayout();
+    spec.topology = vk::PrimitiveTopology::eTriangleList;
+    spec.cullMode = vk::CullModeFlagBits::eFront;
+    spec.depthTest = false;
+    spec.depthWrite = false;
+    spec.blendEnable = false;
+    spec.vertEntry = "skyboxVertMain";
+    spec.fragEntry = "skyboxFragMain";
+
+    skyboxPipeline_ = &graphicsPipelines_->get(*skyboxLayout_, skyboxSpirvPath_, spec);
+    return skyboxPipeline_;
+}
+
+const GraphicsPipeline* Renderer::particlePipelineFor(const RenderTarget& target) {
+    if (particlePipeline_) return particlePipeline_;
+    if (!computePipeline_) return nullptr;
+
+    GraphicsPipelineSpec spec{};
+    spec.colorFormat = target.colorFormat;
+    spec.depthFormat = target.depthFormat;
+    spec.msaaSamples = target.samples;
+    spec.topology = vk::PrimitiveTopology::eTriangleList;
+    spec.cullMode = vk::CullModeFlagBits::eFront;
+    spec.depthTest = true;
+    spec.depthWrite = false;
+    spec.blendEnable = false;
+    spec.vertEntry = "particleVertMain";
+    spec.fragEntry = "particleFragMain";
+    spec.vertexLayout = {};
+
+    particlePipeline_ = &graphicsPipelines_->get(*graphicsLayout_, spirvPath_, spec);
+    return particlePipeline_;
 }
 
 const GraphicsPipeline* Renderer::rasterPipelineFor(
@@ -459,7 +499,12 @@ void Renderer::cleanup() {
     platform::LogLocator::get().write(platform::LogLevel::Info, "[renderer] renderer cleaned");
 }
 
-std::optional<Renderer::FrameContext> Renderer::beginFrame() {
+std::optional<Renderer::FrameContext> Renderer::beginFrame(const FrameInput& input) {
+    if (!input.environment.valid()) {
+        throw std::invalid_argument(
+            "Renderer::beginFrame requires a valid FrameInput.environment");
+    }
+
     auto fenceResult =
         rct_.device.waitForFences(*frames_->inFlightFence(frameCursor_), vk::True, UINT64_MAX);
     if (fenceResult != vk::Result::eSuccess) {
@@ -480,6 +525,7 @@ std::optional<Renderer::FrameContext> Renderer::beginFrame() {
         throw std::runtime_error("failed to acquire swap chain image!");
     }
 
+    frameInput_ = input;
     fillUniformBuffer(frameCursor_);
     writeFrameSet(frameCursor_);
 
@@ -497,7 +543,7 @@ std::optional<Renderer::FrameContext> Renderer::beginFrame() {
         .extent       = swapchain_->getExtent(),
         .colorFormat  = swapchain_->getSurfaceFormat().format,
         .depthFormat  = swapchain_->depthFormat(),
-        .samples      = settings_.msaaSamples,
+        .samples      = swapchainSettings_.msaaSamples,
     };
 
     return FrameContext{imageIndex, frameCursor_, target};
@@ -576,13 +622,22 @@ void Renderer::record(FrameContext& ctx, std::span<const RenderItem> items) {
 
         addBuckets(std::span<const RenderItem>{blendDrawItems_}, /*blend=*/true);
     }
+    const GraphicsPipeline* particlePipeline = particlePipelineFor(ctx.target);
     const ParticleDraw particles =
-        particlePipeline_
-            ? ParticleDraw{particlePipeline_,
+        particlePipeline
+            ? ParticleDraw{particlePipeline,
                         computeResources_->currentSet(ctx.frameIndex),
                         computeResources_->particleCount()}
             : ParticleDraw{};
-    RasterPass rasterPass{std::span<const RasterBucket>{rasterBuckets_}, particles};
+    RasterPassInput input{};
+    input.buckets = std::span<const RasterBucket>{rasterBuckets_};
+    if (frameInput_.skybox && frameInput_.skybox->valid()) {
+        if (const GraphicsPipeline* skyboxPipeline = skyboxPipelineFor(ctx.target)) {
+            input.skybox = SkyboxDraw{skyboxPipeline, frameInput_.skybox->cubeMesh};
+        }
+    }
+    input.particles = particles;
+    RasterPass rasterPass{input};
     rasterPass.record(passCtx);
 
     recorder_->end(cmd, ctx.target);
@@ -602,7 +657,7 @@ void Renderer::resetCpuPacer() noexcept {
 void Renderer::paceBeforeSubmit() {
     using Clock = platform::SteadyClock;
 
-    const double targetFPS = settings_.targetFPS;
+    const double targetFPS = settings_.display.targetFPS;
     if (!std::isfinite(targetFPS) || targetFPS <= 0.0 ||
         targetFPS > 1'000'000.0) {
         resetCpuPacer();
@@ -665,7 +720,7 @@ void Renderer::endFrame(const FrameContext& ctx) {
     vk::PresentTimingInfoEXT  timingInfo{};
     vk::PresentTimingsInfoEXT timingsInfo{};
     const auto& support = presentController.surfaceSupport();
-    const uint64_t targetDuration = presentController.targetDuration(settings_.targetFPS);
+    const uint64_t targetDuration = presentController.targetDuration(settings_.display.targetFPS);
 
     if (targetDuration != 0 && support.presentAtRelative) {
         timingInfo.setFlags(vk::PresentTimingInfoFlagBitsEXT::ePresentAtRelativeTime |
@@ -710,7 +765,7 @@ void Renderer::fillUniformBuffer(uint32_t frame) {
     ubo.proj[1][1] *= -1;
 
     ubo.camPos = glm::vec4(camera.position(), 1.0f);
-    ubo.light  = frameParams_.light;
+    ubo.light  = settings_.lighting;
 
     std::memcpy(frames_->uniformBuffer(frame).mappedData(), &ubo, sizeof(ubo));
 }
@@ -720,13 +775,26 @@ void Renderer::writeFrameSet(uint32_t frame) {
     bufferInfo.setBuffer(frames_->uniformBuffer(frame).getHandle())
               .setOffset(0)
               .setRange(sizeof(UniformBufferObject));
+    vk::DescriptorImageInfo environmentInfo{};
+    environmentInfo.setImageLayout(vk::ImageLayout::eShaderReadOnlyOptimal)
+                   .setImageView(frameInput_.environment.texture->view());
+    vk::DescriptorImageInfo samplerInfo{};
+    samplerInfo.setSampler(frameInput_.environment.sampler);
 
-    vk::WriteDescriptorSet write{};
-    write.setDstSet(frames_->descriptorSetHandles()[frame])
-         .setDstBinding(0)
-         .setDescriptorType(vk::DescriptorType::eUniformBuffer)
-         .setBufferInfo(bufferInfo);
-    rct_.device.updateDescriptorSets(write, {});
+    std::array<vk::WriteDescriptorSet, 3> writes{};
+    writes[0].setDstSet(frames_->descriptorSetHandles()[frame])
+             .setDstBinding(0)
+             .setDescriptorType(vk::DescriptorType::eUniformBuffer)
+             .setBufferInfo(bufferInfo);
+    writes[1].setDstSet(frames_->descriptorSetHandles()[frame])
+             .setDstBinding(1)
+             .setDescriptorType(vk::DescriptorType::eSampledImage)
+             .setImageInfo(environmentInfo);
+    writes[2].setDstSet(frames_->descriptorSetHandles()[frame])
+             .setDstBinding(2)
+             .setDescriptorType(vk::DescriptorType::eSampler)
+             .setImageInfo(samplerInfo);
+    rct_.device.updateDescriptorSets(writes, {});
 }
 
 }  // namespace render

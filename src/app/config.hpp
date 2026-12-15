@@ -45,12 +45,12 @@ struct Config {
 
     // --- runtime settings ---
     std::array<std::string, 6> skyboxFacePaths{
-            "assets/skybox/right",
-            "assets/skybox/left",
-            "assets/skybox/bottom",
-            "assets/skybox/top",
-            "assets/skybox/back",
-            "assets/skybox/front"
+        "assets/skybox/right.jpg",   // +X
+        "assets/skybox/left.jpg",    // -X
+        "assets/skybox/top.jpg",     // +Y
+        "assets/skybox/bottom.jpg",  // -Y
+        "assets/skybox/front.jpg",   // +Z
+        "assets/skybox/back.jpg"     // -Z
     };
     float skyboxIntensity         = 1.0f;
     float skyboxRotationDegrees   = 0.0f;

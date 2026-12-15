@@ -27,6 +27,7 @@ enum class Key : uint32_t {
     LeftCtrl,
     LeftAlt,
     Tab,
+    F6,
     Count
 };
 

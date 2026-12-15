@@ -5,6 +5,7 @@ namespace scene {
 
 struct Skybox{
     resource::AssetHandle environment{}; // cube environment, sRGB
+    resource::AssetHandle cubeMesh{};    // unit cube used as skybox geometry
 };
 
 } // namespace scene

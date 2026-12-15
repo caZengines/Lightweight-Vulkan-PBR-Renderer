@@ -3,9 +3,11 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "render/frame/render_item.hpp"  // the layer contract; Vulkan-free by design
+#include "resource/data/mesh_data.hpp"
 #include "scene/scene_object.hpp"
 #include "scene/skybox.hpp"
 
@@ -16,10 +18,11 @@ namespace scene {
 // mesh/material/instance-stream handles only.
 class Scene {
 public:
+    Scene();
     ~Scene();
     void addObject(std::shared_ptr<SceneObject> object);
 
-    void setSkybox(std::optional<Skybox> skybox) { skybox_ = skybox; } 
+    void setSkybox(std::optional<Skybox> skybox) { skybox_ = std::move(skybox); }
 
     // Marks the cached draw list stale. Call after mutating an object that is
     // already in the scene (setInstances / setTransform): the cache holds
@@ -38,10 +41,14 @@ public:
 
     [[nodiscard]] const std::vector<std::shared_ptr<SceneObject>>& objects() const { return objects_; }
 
+    const resource::MeshData& skyboxCubeMeshData() const noexcept {
+        return skyboxCubeMeshData_;
+    }
     [[nodiscard]] const std::optional<Skybox>& skybox() const noexcept { return skybox_; }
 
 private:
     std::vector<std::shared_ptr<SceneObject>> objects_{};
+    resource::MeshData                        skyboxCubeMeshData_{};
     std::optional<Skybox>                     skybox_{std::nullopt};
 
     mutable std::vector<render::RenderItem> cachedItems_{};

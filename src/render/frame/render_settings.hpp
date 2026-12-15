@@ -1,17 +1,33 @@
 #pragma once
 
-
-#include <vulkan/vulkan_raii.hpp>
-
+#include <vulkan/vulkan.hpp>
+#include <glm/glm.hpp>
 namespace render {
 
-// User-tunable rendering knobs injected from app::Config via the composition
-// root.
-struct RenderSettings {
+struct DisplaySettings {
     vk::SampleCountFlagBits msaaSamples          = vk::SampleCountFlagBits::e4;
-    vk::PresentModeKHR      preferredPresentMode = vk::PresentModeKHR::eMailbox;  // falls back to FIFO
-    // Frame-pacing target for VK_EXT_present_timing. 0 disables the request.
-    double                  targetFPS            = 120.0;
+    vk::PresentModeKHR      preferredPresentMode = vk::PresentModeKHR::eFifo;
+    double                  targetFPS            = 120.0; 
 };
 
-}  // namespace render
+struct SkyboxSettings {
+    bool  visible         = true;
+    float intensity       = 1.0f;
+    float rotationRadians = 0.0f;
+};
+
+struct LightingSettings {          
+    alignas(16) glm::vec4 pos     = {0.0f, 12.0f, 0.0f, 1.0f};
+    alignas(16) glm::vec4 color   = glm::vec4(1.0f);
+    alignas(16) float     intensity = 300.0f;
+};
+
+// Unique runtime config. The instance is owed by app::Runtime
+struct RuntimeSettings {
+    DisplaySettings  display{};
+    SkyboxSettings   skybox{};
+    LightingSettings lighting{};
+    float            exposure = 1.0f;      // Reserved for tone mapping
+};
+
+} // namespace render

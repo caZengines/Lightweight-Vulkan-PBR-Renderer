@@ -2,6 +2,7 @@
 
 #include "app/config.hpp"
 #include "platform/log.hpp"
+#include "resource/gpu/texturegpu.hpp"
 #include "resource/import/gltf_importer.hpp"
 #include "render/material/material.hpp"
 #include "render/material/material_registry.hpp"
@@ -12,7 +13,10 @@
 #include "resource/import/texture_importer.hpp"
 #include "resource/gpu/upload_queue.hpp"
 #include "scene/scene.hpp"
+#include "scene/skybox.hpp"
+#include "vulkan/vulkan.hpp"
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
@@ -20,18 +24,7 @@
 namespace app {
 
 DemoScene::DemoScene(const Config& config, scene::Scene& scene)
-    : config_(config), scene_(scene)
-{
-    // Demo light, owned by the content and handed to the renderer via
-    // FrameParams.  Projection params are per-camera (scene::Camera defaults).
-    frameParams_ = render::FrameParams{
-        .light{
-            .pos       = glm::vec4(2.0f, 6.0f, 0.0f, 1.0f),
-            .color     = glm::vec4(1.0f, 1.0f, 1.0f, 1.0f),
-            .intensity = 100.0f,
-        },
-    };
-}
+    : config_(config), scene_(scene) {}
 
 void DemoScene::build(const Sampler& albedoSampler, const Sampler& normalSampler,
                       resource::AssetRegistry& assets, resource::ResourceRegistry& registry,
@@ -48,6 +41,20 @@ void DemoScene::buildglTFdemo(const Sampler& albedoSampler, const Sampler& norma
     // collapsed into GltfPrimitive::world; that matrix rides in the (single)
     // instance placement, leaving the object transform at identity.
     const resource::GltfScene imported = resource::GltfSceneImporter::load(config_.modelPath);
+
+    // --- load skybox: cube environment plus the shared unit cube geometry ---
+    const bool hasSkybox = std::ranges::all_of(
+        config_.skyboxPaths, [](const std::string& path) { return !path.empty(); });
+    if (hasSkybox) {
+        resource::TextureDesc desc{};
+        desc.format = vk::Format::eR8G8B8A8Srgb;
+        scene::Skybox skybox{};
+        std::array<std::string, 6> faceArray;
+        std::copy(config_.skyboxPaths.begin(), config_.skyboxPaths.end(), faceArray.begin());
+        skybox.environment = assets.loadCubemap(faceArray, desc);
+        skybox.cubeMesh = assets.loadMeshData("<skybox>#cube", scene_.skyboxCubeMeshData());
+        scene_.setSkybox(std::move(skybox));
+    }
 
     // The registry owns every material: the first entry is the fallback for
     // primitives without a material, glTF material i is registered at index
@@ -85,6 +92,8 @@ void DemoScene::buildglTFdemo(const Sampler& albedoSampler, const Sampler& norma
     }
 
     glm::mat4 placement = glm::scale(glm::mat4(1.0f), glm::vec3(1.f, 1.f, 1.f));
+    glm::mat4 translate = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 5.0f, 0.0f));
+    placement *= translate;
 
     size_t totalVertices = 0;
     for (size_t i = 0; i < imported.primitives.size(); ++i) {

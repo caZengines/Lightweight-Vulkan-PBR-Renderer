@@ -70,7 +70,7 @@ GraphicsPipeline::GraphicsPipeline(vk::raii::Pipeline&& pipeline,
                    vk::PipelineBindPoint::eGraphics, pushConstantStages) {}
 
 VertexLayoutSpec meshVertexLayout() {
-    VertexLayoutSpec layout;
+    VertexLayoutSpec layout{};
     layout.bindings = {
         VertexBindingSpec{0, static_cast<uint32_t>(sizeof(resource::Vertex)),
                           vk::VertexInputRate::eVertex},
@@ -94,6 +94,19 @@ VertexLayoutSpec meshVertexLayout() {
             VertexAttributeSpec{5 + i, 1, vk::Format::eR32G32B32A32Sfloat,
                                 static_cast<uint32_t>(sizeof(glm::vec4) * i)});
     }
+    return layout;
+}
+
+VertexLayoutSpec skyboxVertexLayout() {
+    VertexLayoutSpec layout{};
+    layout.bindings = {
+        VertexBindingSpec{0, static_cast<uint32_t>(sizeof(resource::Vertex))}
+    };
+    layout.attributes = {
+        VertexAttributeSpec{0, 0, vk::Format::eR32G32B32Sfloat, 
+            static_cast<uint32_t>(offsetof(resource::Vertex, pos))}
+    };
+
     return layout;
 }
 

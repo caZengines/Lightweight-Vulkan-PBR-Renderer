@@ -66,6 +66,7 @@ endfunction()
 
 # Each pipeline family owns its shader directory; app::Config points at the SPIR-V.
 add_slang_shaders(CompileRasterShaders  shaders/raster/shader.slang    shaders/raster/slang.spv)
+add_slang_shaders(CompileSkyboxShaders  shaders/scene/skybox.slang     shaders/scene/skybox.spv)
 add_slang_shaders(CompileComputeShaders shaders/compute/compute.slang  shaders/compute/compute.spv)
 
 target_compile_definitions(main 

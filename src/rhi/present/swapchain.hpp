@@ -6,7 +6,6 @@
 
 #include <vulkan/vulkan_raii.hpp>
 
-#include "render/frame/render_settings.hpp"
 #include "rhi/memory/vma_allocator.hpp"
 
 namespace platform {
@@ -30,10 +29,15 @@ struct SurfaceTimingCapabilities {
     vk::PresentStageFlagsEXT   presentStageQueries          = {};
 };
 
+struct SwapchainSettings {
+    vk::SampleCountFlagBits msaaSamples;
+    vk::PresentModeKHR preferredPresentMode;
+};
+
 // Swapchain + MSAA color resolve target + depth attachment.
 // Image-view creation and depth-format probing go through the injected
 // rhi::RhiFactory; present-mode preference and MSAA sample count come from
-// render::RenderSettings.
+// SwapchainSettings.
 class Swapchain final {
 public:
     explicit Swapchain(RenderContext& rct,
@@ -41,7 +45,7 @@ public:
                        const vk::raii::SurfaceKHR& surface,
                        platform::Window& window,
                        const rhi::RhiFactory& factory,
-                       const render::RenderSettings& settings);
+                       const SwapchainSettings& settings);
 
     void recreateSwapChain(const vk::raii::SurfaceKHR& surface, platform::Window& window);
     void cleanupSwapChain();
@@ -89,7 +93,7 @@ private:
     RenderContext&          rct_;
     VmaAllocator            allocator_;
     const rhi::RhiFactory&  factory_;
-    render::RenderSettings  settings_;
+    SwapchainSettings       settings_;
 
     vk::raii::SwapchainKHR  swapChain_     = nullptr;
     vk::SurfaceFormatKHR    surfaceFormat_{};

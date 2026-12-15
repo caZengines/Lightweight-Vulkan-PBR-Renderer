@@ -21,6 +21,7 @@ enum class Action : uint32_t {
     toggleCameraControlMode,
     toggleProjection,
     focusObject,
+    toggleSkybox,
     count
 };
 enum class Trigger : uint8_t { 

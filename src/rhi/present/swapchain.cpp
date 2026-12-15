@@ -19,7 +19,7 @@ Swapchain::Swapchain(RenderContext& rct,
                      const vk::raii::SurfaceKHR& surface,
                      platform::Window& window,
                      const rhi::RhiFactory& factory,
-                     const render::RenderSettings& settings)
+                     const SwapchainSettings& settings)
     : rct_(rct),
       allocator_(alloc),
       factory_(factory),

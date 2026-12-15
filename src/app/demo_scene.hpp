@@ -3,7 +3,6 @@
 #include "rhi/memory/vma_allocator.hpp"
 #include <glm/glm.hpp>
 
-#include "render/frame/frame_uniforms.hpp"
 #include "resource/asset/asset_handle.hpp"
 #include "resource/import/gltf_importer.hpp"
 
@@ -41,8 +40,6 @@ public:
                resource::AssetRegistry& assets, resource::ResourceRegistry& registry,
                resource::UploadQueue& queue, render::MaterialRegistry& materials, VmaAllocator alloc);
 
-    [[nodiscard]] const render::FrameParams& frameParams() const { return frameParams_; }
-
 private:
     // glTF scene content: one SceneObject per primitive, one Material per
     // glTF material. The first registered material is the fallback for
@@ -71,8 +68,6 @@ private:
 
     const Config& config_;
     scene::Scene& scene_;
-
-    render::FrameParams frameParams_{};
 };
 
 }  // namespace app
