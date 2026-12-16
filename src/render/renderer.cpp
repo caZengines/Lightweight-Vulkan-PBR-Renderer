@@ -418,8 +418,9 @@ const GraphicsPipeline* Renderer::skyboxPipelineFor(const RenderTarget& target) 
     spec.vertexLayout = skyboxVertexLayout();
     spec.topology = vk::PrimitiveTopology::eTriangleList;
     spec.cullMode = vk::CullModeFlagBits::eFront;
-    spec.depthTest = false;
+    spec.depthTest = true;
     spec.depthWrite = false;
+    spec.depthCompareOp = vk::CompareOp::eLessOrEqual;
     spec.blendEnable = false;
     spec.vertEntry = "skyboxVertMain";
     spec.fragEntry = "skyboxFragMain";
@@ -579,7 +580,9 @@ void Renderer::record(FrameContext& ctx, std::span<const RenderItem> items) {
     // instances) and blend items last (one per instance). Opaque items keep
     // their material-batched order; blend items are re-sorted every frame so
     // the farthest instance is drawn first.
-    rasterBuckets_.clear();
+    rasterOpaqueBuckets_.clear();
+    rasterBlendBuckets_.clear();
+    blendDrawItems_.clear();
 
     auto addBuckets = [&](std::span<const RenderItem> range, bool blend) {
         size_t begin = 0;
@@ -589,12 +592,30 @@ void Renderer::record(FrameContext& ctx, std::span<const RenderItem> items) {
             while (end < range.size() && range[end].material->pipelineKey() == key) {
                 ++end;
             }
-            rasterBuckets_.emplace_back(RasterBucket{
+            rasterOpaqueBuckets_.emplace_back(RasterBucket{
                 rasterPipelineFor(key, blend, ctx.target),
-                range.subspan(begin, end - begin)});
+                range.subspan(begin, end - begin), {}});
             begin = end;
         }
     };
+    auto addBlendBuckets = [&](std::span<const RenderItem* const> range) {
+        size_t begin = 0;
+        while (begin < range.size()) {
+            const MaterialPipelineKey key = range[begin]->material->pipelineKey();
+            size_t end = begin + 1;
+            while (end < range.size() &&
+                range[end]->material->pipelineKey() == key) {
+                ++end;
+            }
+
+            rasterBlendBuckets_.emplace_back(RasterBucket{
+                rasterPipelineFor(key, /*blend=*/true, ctx.target),
+                {},
+                range.subspan(begin, end - begin)     // blendItems
+            });
+            begin = end;
+        }
+};
 
     const auto blendBeginIt = std::ranges::find_if(
         items, [](const RenderItem& item) { return item.material->isBlend(); });
@@ -603,24 +624,29 @@ void Renderer::record(FrameContext& ctx, std::span<const RenderItem> items) {
     addBuckets(items.subspan(0, blendBegin), /*blend=*/false);
 
     if (blendBegin < items.size()) {
-        blendDrawItems_.assign(blendBeginIt, items.end());
+        blendDrawItems_.clear();
+        blendDrawItems_.reserve(items.size() - blendBegin);
 
+        for (size_t i = blendBegin; i < items.size(); ++i) {
+            blendDrawItems_.emplace_back(&items[i]);
+        }
         const glm::mat4 view = cameras_.active().viewMatrix();
-        auto depth = [&](const RenderItem& item) {
-            return -(view * glm::vec4(item.worldCenter, 1.0f)).z;
+        auto depthOf = [&](const RenderItem* item) {
+            return -(view * glm::vec4(item->worldCenter, 1.0f)).z;
         };
         std::ranges::sort(
-            blendDrawItems_, [&](const RenderItem& a, const RenderItem& b) {
-                const float depthA = depth(a);
-                const float depthB = depth(b);
-                if (depthA != depthB) return depthA > depthB;  // far -> near
-                if (a.material->id() != b.material->id()) {
-                    return a.material->id() < b.material->id();
-                }
-                return a.firstInstance < b.firstInstance;
-            });
+            blendDrawItems_, [&](const RenderItem* a, const RenderItem* b) {
+                const float depthA = depthOf(a);
+                const float depthB = depthOf(b);
+                if (depthA != depthB) return depthA > depthB; // far -> near
 
-        addBuckets(std::span<const RenderItem>{blendDrawItems_}, /*blend=*/true);
+                const uint32_t matA = a->material->id();
+                const uint32_t matB = b->material->id();
+                if (matA != matB) return matA < matB;
+
+                return a->firstInstance < b->firstInstance;
+            });
+        addBlendBuckets(std::span<const RenderItem* const>{blendDrawItems_});
     }
     const GraphicsPipeline* particlePipeline = particlePipelineFor(ctx.target);
     const ParticleDraw particles =
@@ -630,7 +656,8 @@ void Renderer::record(FrameContext& ctx, std::span<const RenderItem> items) {
                         computeResources_->particleCount()}
             : ParticleDraw{};
     RasterPassInput input{};
-    input.buckets = std::span<const RasterBucket>{rasterBuckets_};
+    input.opaqueBuckets = std::span<const RasterBucket>{rasterOpaqueBuckets_};
+    input.blendBuckets  = std::span<const RasterBucket>{rasterBlendBuckets_};
     if (frameInput_.skybox && frameInput_.skybox->valid()) {
         if (const GraphicsPipeline* skyboxPipeline = skyboxPipelineFor(ctx.target)) {
             input.skybox = SkyboxDraw{skyboxPipeline, frameInput_.skybox->cubeMesh};

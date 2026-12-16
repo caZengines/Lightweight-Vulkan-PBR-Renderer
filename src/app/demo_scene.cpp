@@ -92,8 +92,8 @@ void DemoScene::buildglTFdemo(const Sampler& albedoSampler, const Sampler& norma
     }
 
     glm::mat4 placement = glm::scale(glm::mat4(1.0f), glm::vec3(1.f, 1.f, 1.f));
-    glm::mat4 translate = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 5.0f, 0.0f));
-    placement *= translate;
+    // glm::mat4 translate = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 5.0f, 0.0f));
+    // placement *= translate;
 
     size_t totalVertices = 0;
     for (size_t i = 0; i < imported.primitives.size(); ++i) {

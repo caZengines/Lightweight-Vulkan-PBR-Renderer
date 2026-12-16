@@ -15,7 +15,11 @@ class GraphicsPipeline;
 // One raster pipeline and the items drawn with it.
 struct RasterBucket {
     const GraphicsPipeline*     pipeline = nullptr;
+
+    // Opaque items. directly referencing consecutive segments in items
     std::span<const RenderItem> items;
+    // Blend items. pointer array, the sorted order is determined by it
+    std::span<const RenderItem* const> blendItems;
 };
 
 struct ParticleDraw {
@@ -31,7 +35,8 @@ struct SkyboxDraw {
 
 struct RasterPassInput {
     std::optional<SkyboxDraw> skybox;
-    std::span<const RasterBucket> buckets;
+    std::span<const RasterBucket> opaqueBuckets;
+    std::span<const RasterBucket> blendBuckets;
     ParticleDraw particles;
 };
 

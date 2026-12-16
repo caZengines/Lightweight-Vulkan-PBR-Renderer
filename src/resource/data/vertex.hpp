@@ -37,8 +37,9 @@ struct Vertex {
 
 struct InstanceData {
     glm::mat4 model;
+    glm::mat3 normalMat;
 };
-static_assert(sizeof(InstanceData) == 64, "InstanceData must match shader layout");
+static_assert(sizeof(InstanceData) == 100, "InstanceData must match shader layout");
 
 }
 

@@ -161,10 +161,11 @@ private:
     const PipelineLayout*     graphicsLayout_  = nullptr;
     const PipelineLayout*     skyboxLayout_    = nullptr;
     RasterVariants            rasterVariants_{};
-    std::vector<RasterBucket> rasterBuckets_;
+    std::vector<RasterBucket> rasterOpaqueBuckets_;
+    std::vector<RasterBucket> rasterBlendBuckets_;
     // Blend items copied out of the scene's immutable draw list so they can be
     // depth-sorted per frame; rasterBuckets_ views into this storage.
-    std::vector<RenderItem>   blendDrawItems_;
+    std::vector<const RenderItem*>   blendDrawItems_;
     const GraphicsPipeline*   skyboxPipeline_      = nullptr;
     const GraphicsPipeline*   particlePipeline_    = nullptr;
     const ComputePipeline*    computePipeline_     = nullptr;

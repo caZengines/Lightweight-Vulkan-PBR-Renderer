@@ -17,8 +17,9 @@ namespace render {
 class PipelineLayout;
 class GraphicsPipeline;
 
-// Vertex input of the mesh pipeline: binding 0 = resource::Vertex,
-// binding 1 = resource::InstanceData (locations 0-3 and 4-7).
+// Vertex input of the mesh pipeline: binding 0 = resource::Vertex
+// (locations 0-4), binding 1 = resource::InstanceData (model matrix
+// locations 5-8, normal matrix locations 9-11).
 [[nodiscard]] VertexLayoutSpec meshVertexLayout();
 [[nodiscard]] VertexLayoutSpec skyboxVertexLayout();
 

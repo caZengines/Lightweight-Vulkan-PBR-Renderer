@@ -40,7 +40,9 @@ void SceneObject::setInstances(resource::UploadQueue& queue, std::vector<resourc
     instanceWorldCenters_.resize(instances_.size());
     for (size_t i = 0; i < instances_.size(); ++i) {
         const glm::mat4 model = objectWorld * instances_[i].model;
-        worldInstances.emplace_back(resource::InstanceData{model});
+        const glm::mat3 normalMat =
+            glm::transpose(glm::inverse(glm::mat3(model)));
+        worldInstances.emplace_back(resource::InstanceData{model, normalMat});
         instanceWorldCenters_[i] =
             glm::vec3(model * glm::vec4(localAABBCenter_, 1.0f));
     }

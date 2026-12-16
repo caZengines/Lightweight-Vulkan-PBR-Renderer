@@ -228,7 +228,7 @@ void App::initSamplers() {
                    .setAddressModeU(vk::SamplerAddressMode::eClampToEdge).setAddressModeV(vk::SamplerAddressMode::eClampToEdge).setAddressModeW(vk::SamplerAddressMode::eClampToEdge)
                    .setMipmapMode(vk::SamplerMipmapMode::eLinear)
                    .setMipLodBias(0.0f).setMaxLod(vk::LodClampNone).setMinLod(0.0f)
-                   .setAnisotropyEnable(vk::True)
+                   .setAnisotropyEnable(vk::False)
                    .setMaxAnisotropy(1.0f)
                    .setUnnormalizedCoordinates(vk::False)
                    .setCompareEnable(vk::False)
@@ -326,6 +326,7 @@ render::FrameInput App::makeFrameInput() const {
             .rotationRadians = s.skybox.rotationRadians,
         };
     }
+    else if(!s.skybox.visible && hasEnvironment)frameInput.environment.texture = &resourceRegistry_->defaultEnvironment();
     return frameInput;
 }
 

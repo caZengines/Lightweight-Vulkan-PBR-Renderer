@@ -11,6 +11,7 @@
 
 namespace render {
 
+
 RasterPass::RasterPass(RasterPassInput& input)
     : input_(input) {}
 
@@ -54,6 +55,61 @@ void RasterPass::record(const PassContext& ctx) const {
 
     BindCache binder{};
 
+    auto drawBuckets = [&](std::span<const RasterBucket> buckets) {
+        const Material* boundMaterial = nullptr;
+
+        for (const RasterBucket& bucket : buckets) {
+            if (!bucket.pipeline) continue;
+            if (bucket.items.empty() && bucket.blendItems.empty()) continue;
+
+            binder.bind(ctx, *bucket.pipeline);
+            boundMaterial = nullptr; // Reset after switching pipeline/layout
+
+            const vk::ShaderStageFlags pushConstantStages =
+                bucket.pipeline->pushConstantStages();
+
+            auto drawItem = [&](const RenderItem& item) {
+                if (item.instanceCount == 0) return;
+                assert(item.mesh && item.material && item.instances);
+
+                if (item.material != boundMaterial) {
+                    ctx.cmd.bindDescriptorSets(
+                        vk::PipelineBindPoint::eGraphics,
+                        bucket.pipeline->layout(),
+                        1,
+                        item.material->getDescriptorSet(),
+                        nullptr);
+
+                    if (pushConstantStages) {
+                        ctx.cmd.pushConstants<render::PushConstantBlock>(
+                            bucket.pipeline->layout(),
+                            pushConstantStages,
+                            0,
+                            item.material->getPushConstantBlock());
+                    }
+                    boundMaterial = item.material;
+                }
+
+                const std::array<vk::Buffer, 2> vertexBuffers{
+                    item.mesh->vertexBuffer(),
+                    item.instances->handle()};
+                constexpr std::array<vk::DeviceSize, 2> offsets{0, 0};
+
+                ctx.cmd.bindVertexBuffers(0, vertexBuffers, offsets);
+                ctx.cmd.bindIndexBuffer(item.mesh->indexBuffer(), 0, vk::IndexType::eUint32);
+                ctx.cmd.drawIndexed(item.mesh->indexCount(),
+                                    item.instanceCount,
+                                    0, 0,
+                                    item.firstInstance);
+            };
+
+            for (const RenderItem& item : bucket.items) drawItem(item);
+            for (const RenderItem* item : bucket.blendItems) drawItem(*item);
+        }
+    };
+
+    drawBuckets(input_.opaqueBuckets);
+
     if (input_.skybox && input_.skybox->pipeline && input_.skybox->mesh) {
         const SkyboxDraw& sky = *input_.skybox;
         binder.bind(ctx, *sky.pipeline);
@@ -63,45 +119,8 @@ void RasterPass::record(const PassContext& ctx) const {
         ctx.cmd.drawIndexed(sky.mesh->indexCount(), 1, 0, 0, 0);
     }
 
-    const Material* boundMaterial = nullptr;
-    const auto buckets = input_.buckets;
-    for (const RasterBucket& bucket : buckets) {
-        if (!bucket.pipeline || bucket.items.empty()) continue;
+    drawBuckets(input_.blendBuckets);
 
-        binder.bind(ctx, *bucket.pipeline);
-
-        const vk::ShaderStageFlags pushConstantStages = bucket.pipeline->pushConstantStages();
-
-        for (const RenderItem& item : bucket.items) {
-            if (item.instanceCount == 0) continue;
-            assert(item.mesh && item.material && item.instances);
-            if(item.material != boundMaterial) {
-                ctx.cmd.bindDescriptorSets(vk::PipelineBindPoint::eGraphics,
-                                        bucket.pipeline->layout(),
-                                        1,
-                                        item.material->getDescriptorSet(),
-                                        nullptr);
-                if (pushConstantStages) {
-                    ctx.cmd.pushConstants<render::PushConstantBlock>(
-                        bucket.pipeline->layout(), pushConstantStages, 0,
-                        item.material->getPushConstantBlock());
-                }
-                boundMaterial = item.material;
-            }
-
-            const std::array<vk::Buffer, 2> vertexBuffers{
-                item.mesh->vertexBuffer(),
-                item.instances->handle()};
-            constexpr std::array<vk::DeviceSize, 2> offsets{0, 0};
-            ctx.cmd.bindVertexBuffers(0, vertexBuffers, offsets);
-            ctx.cmd.bindIndexBuffer(item.mesh->indexBuffer(), 0, vk::IndexType::eUint32);
-
-            ctx.cmd.drawIndexed(item.mesh->indexCount(),
-                                item.instanceCount,
-                                0, 0,
-                                item.firstInstance);
-        }
-    }
     if(input_.particles.pipeline && input_.particles.vertexCount > 0) {
         binder.bind(ctx, *input_.particles.pipeline);
         ctx.cmd.bindDescriptorSets(vk::PipelineBindPoint::eGraphics,

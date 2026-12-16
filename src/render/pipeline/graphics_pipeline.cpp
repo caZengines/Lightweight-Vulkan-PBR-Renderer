@@ -94,6 +94,14 @@ VertexLayoutSpec meshVertexLayout() {
             VertexAttributeSpec{5 + i, 1, vk::Format::eR32G32B32A32Sfloat,
                                 static_cast<uint32_t>(sizeof(glm::vec4) * i)});
     }
+    const uint32_t normalMatOffset =
+        static_cast<uint32_t>(offsetof(resource::InstanceData, normalMat));
+    for (uint32_t i = 0; i < 3; ++i) {
+        layout.attributes.emplace_back(
+            VertexAttributeSpec{9 + i, 1, vk::Format::eR32G32B32Sfloat,
+                                normalMatOffset +
+                                    static_cast<uint32_t>(sizeof(glm::vec3) * i)});
+    }
     return layout;
 }
 

@@ -41,7 +41,7 @@ struct Config {
     vk::PresentModeKHR preferredPresentMode   = vk::PresentModeKHR::eFifo;
     // Frame-pacing target for VK_EXT_present_timing (ignored if the surface does
     // not support present-at-relative-time). 0 disables the request.
-    double             targetFPS              = -1.0;
+    double             targetFPS              = 0.0;
 
     // --- runtime settings ---
     std::array<std::string, 6> skyboxFacePaths{
@@ -60,7 +60,7 @@ struct Config {
 
     // Asset paths — stored relative, resolved to absolute in the constructor.
     std::string logPath           = "logs/engine.log";
-    std::string modelPath         = "assets/models/free_1975_porsche_911_930_turbo.glb";
+    std::string modelPath         = "assets/models/FixV.glb";
     std::string shaderPath        = "shaders/raster/slang.spv";
     std::string computeShaderPath = "shaders/compute/compute.spv";
     std::string skyboxShaderPath  = "shaders/scene/skybox.spv";
