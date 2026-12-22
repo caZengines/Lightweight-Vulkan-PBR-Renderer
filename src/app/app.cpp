@@ -25,14 +25,14 @@
 #include "resource/gpu/shader_library.hpp"
 #include "render/material/material.hpp"
 #include "render/renderer.hpp"
+#include "render/shader_layouts.hpp"
+#include "render/shader_programs.hpp"
 
 #include "vulkan/vulkan.hpp"
 
-#include <array>
 #include <memory>
 #include <span>
 #include <stdexcept>
-#include <string_view>
 
 namespace {
 
@@ -177,6 +177,7 @@ void App::initActionContext() {
     actions_.bind(MB::Right,  F::Shift, A::toggleCameraControlMode, T::Hold, M::Default);
     actions_.bind(MB::Middle, F::Shift, A::cameraPan, T::Hold, M::Default);
     actions_.bind(MB::Middle, A::OrbitalRotation, T::Hold, M::Default);
+    actions_.bind(K::KP1, A::toggleClearcoat, T::OneShot, M::Default);
     actions_.bind(K::KP5, A::toggleProjection, T::OneShot, M::Default);
     actions_.bind(K::F6, A::toggleSkybox, T::OneShot, M::Default);
 
@@ -235,6 +236,16 @@ void App::initSamplers() {
                    .setBorderColor(vk::BorderColor::eFloatOpaqueBlack)
                    .setFlags({});
     environmentSampler_ = std::make_unique<Sampler>(vulkanDevice_.device, environmentInfo);
+
+    vk::SamplerCreateInfo hdrInfo{};
+    hdrInfo.setMagFilter(vk::Filter::eLinear).setMinFilter(vk::Filter::eLinear)
+           .setAddressModeU(vk::SamplerAddressMode::eClampToEdge).setAddressModeV(vk::SamplerAddressMode::eClampToEdge).setAddressModeW(vk::SamplerAddressMode::eClampToEdge)
+           .setMipmapMode(vk::SamplerMipmapMode::eNearest)
+           .setAnisotropyEnable(vk::False)
+           .setCompareEnable(vk::False)
+           .setUnnormalizedCoordinates(vk::False)
+           .setBorderColor(vk::BorderColor::eFloatOpaqueBlack);
+    hdrSampler_ = std::make_unique<Sampler>(vulkanDevice_.device, hdrInfo);
 }
 
 void App::initContent() {
@@ -250,14 +261,26 @@ void App::initRender() {
     shaderLibrary_ = std::make_unique<resource::ShaderLibrary>(rct);
 
     // Set table: hand-made set 0 + reflected set 1+.
-    auto setLayoutLibrary = std::make_unique<render::DescriptorSetLayoutLibrary>(
+    setLayoutLibrary_ = std::make_unique<render::DescriptorSetLayoutLibrary>(
         rct, *shaderLibrary_, render::globalSetBindings());
 
-    const std::array<std::string_view, 2> layoutPathStorage{
-        config_.shaderPath, config_.computeShaderPath};
-    const std::span<const std::string_view> layoutPaths{
-        layoutPathStorage.data(), config_.computeShaderPath.empty() ? 1u : 2u};
-    const render::LayoutSet& layouts = setLayoutLibrary->layoutSetFor(layoutPaths);
+    render::ShaderPrograms programs{
+        .material = {.path = config_.shaderPath},
+        .particles = {.path = config_.shaderPath,
+                      .vertexEntry = "particleVertMain",
+                      .fragmentEntry = "particleFragMain"},
+        .skybox = {.path = config_.skyboxShaderPath,
+                   .vertexEntry = "skyboxVertMain",
+                   .fragmentEntry = "skyboxFragMain"},
+        .tonemap = {.path = config_.tonemapShaderPath,
+                    .fragmentEntry = "tonemapFragMain"},
+        // Particle compute stays disabled until its resources are re-enabled;
+        // assign config_.computeShaderPath here to bring the pipeline back.
+        .compute = {},
+    };
+    const render::ShaderLayouts shaderLayouts =
+        render::resolveShaderLayouts(*setLayoutLibrary_, programs);
+    const render::LayoutSet& layouts = *shaderLayouts.main;
     if (layouts.bySetIndex.size() < 2) {
         throw std::runtime_error("shader declares no set 1; material sets cannot be built");
     }
@@ -267,6 +290,12 @@ void App::initRender() {
     budget.add(layouts.bindingTables[0], render::kMaxFramesInFlight);
     budget.add(layouts.bindingTables[1], materialCount);
     if(layouts.bindingTables.size() > 2) budget.add(layouts.bindingTables[2], kComputeSetCount * 2);
+    if (shaderLayouts.tonemap) {
+        if (shaderLayouts.tonemap->bindingTables.size() <= 3) {
+            throw std::runtime_error("tonemap shader declares no set 3");
+        }
+        budget.add(shaderLayouts.tonemap->bindingTables[3], render::kMaxFramesInFlight);
+    }
     descriptorSetAllocator_ = std::make_unique<rhi::DescriptorSetAllocator>(
         vulkanDevice_.device, budget.build());
 
@@ -280,17 +309,18 @@ void App::initRender() {
         material->attachSet(set.id, set.set);
     }
 
-    // MSAA: honor Config, clamped to device limits; keep the device-derived
-    // contexts in agreement with what the pipeline/attachments will use.
+    // MSAA: honor Config, clamped to device limits; keep the device context
+    // and the renderer's runtime settings in agreement with the scene
+    // attachments it will create.
     const vk::SampleCountFlagBits chosenMsaa =
         pickMsaaCount(vulkanDevice_.physicalDevice, config_.msaaSamples);
     vulkanDevice_.msaaSamples = chosenMsaa;
+    runtime_.settings().display.msaaSamples = chosenMsaa;
 
     RenderContext rctForRenderer = vulkanDevice_.renderContext();
     render::Renderer::Dependencies deps{
         .rct              = rctForRenderer,
         .alloc            = vmaContext_->getAllocator(),
-        .setLayoutLibrary = std::move(setLayoutLibrary),
         .descriptorSets   = *descriptorSetAllocator_,
         .shaders          = *shaderLibrary_,
         .graphicsPool     = *graphicsCommandPool_,
@@ -299,9 +329,9 @@ void App::initRender() {
         .settings         = runtime_.settings(),
         .surface          = surface_->handle(),
         .window           = *window_,
-        .spirvPath        = config_.shaderPath,
-        .skyboxSpirvPath  = config_.skyboxShaderPath,
-        .computeSpirvPath = "",//config_.computeShaderPath,
+        .programs         = std::move(programs),
+        .layouts          = shaderLayouts,
+        .hdrSampler       = hdrSampler_->getSampler(),
         .factory          = *rhiFactory_,
     };
     renderer_ = std::make_unique<render::Renderer>(std::move(deps));
@@ -313,6 +343,7 @@ render::FrameInput App::makeFrameInput() const {
     const auto& s = runtime_.settings();
     const auto& sky = scene_.skybox();
     const bool hasEnvironment = sky && sky->environment.valid();
+    frameInput.renderFeature = s.renderFeature;
     frameInput.environment = render::EnvironmentView{
         .texture = hasEnvironment
             ? &resourceRegistry_->texture(sky->environment)

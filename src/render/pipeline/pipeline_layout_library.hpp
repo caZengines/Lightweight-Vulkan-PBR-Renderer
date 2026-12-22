@@ -5,6 +5,7 @@
 #include <bit>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -52,8 +53,6 @@ struct hash<render::PipelineLayoutSpec> {
 
 namespace render {
 
-class DescriptorSetLayoutLibrary;
-
 class PipelineLayout final {
     public:
         PipelineLayout(const PipelineLayout&) = delete;
@@ -76,16 +75,17 @@ class PipelineLayout final {
 
 class PipelineLayoutLibrary final {
     public:
-        explicit PipelineLayoutLibrary(RenderContext& rct, const DescriptorSetLayoutLibrary& layoutLibrary);
+        explicit PipelineLayoutLibrary(RenderContext& rct);
 
         PipelineLayoutLibrary(const PipelineLayoutLibrary&) = delete;
         PipelineLayoutLibrary& operator=(const PipelineLayoutLibrary&) = delete;
         PipelineLayoutLibrary(PipelineLayoutLibrary&&) noexcept = delete;
         PipelineLayoutLibrary& operator=(PipelineLayoutLibrary&&) noexcept = delete;
 
-        // Query (create if non-existent)
+        // Query (create if non-existent). Set layout order is part of the cache
+        // key because it defines set indices in the pipeline layout.
         [[nodiscard]] const PipelineLayout& getFor(
-            std::span<const std::string_view> paths,
+            std::span<const vk::DescriptorSetLayout> setLayouts,
             std::span<const PushConstantRangeSpec> pcs = {});
         // only query
         [[nodiscard]] const PipelineLayout* findRaw(const PipelineLayoutSpec& spec) const;
@@ -94,15 +94,8 @@ class PipelineLayoutLibrary final {
         void   clear() { cache_.clear(); }
 
     private:
-        RenderContext&                                       rct_;
-        const DescriptorSetLayoutLibrary&                    dsl_;
-        struct Key {
-            std::vector<std::string>            paths; 
-            std::vector<PushConstantRangeSpec>  pcs;
-            friend bool operator==(const Key&, const Key&) = default;
-        };
-        struct KeyHash { std::size_t operator()(const Key&) const noexcept; };
-        std::unordered_map<Key, std::unique_ptr<PipelineLayout>, KeyHash>  cache_; 
+        RenderContext& rct_;
+        std::unordered_map<PipelineLayoutSpec, std::unique_ptr<PipelineLayout>> cache_;
 };
 
 } //namespace render

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "render/frame/skybox_view.hpp"
+#include <cstdint>
 #include <vulkan/vulkan.hpp>
 #include <optional>
 namespace resource {
@@ -21,6 +22,7 @@ struct EnvironmentView {
 struct FrameInput {
     EnvironmentView environment{};
     std::optional<SkyboxView> skybox{nullptr};   // nullopt = This frame does not draw the sky
+    uint32_t        renderFeature{0};
     // Subsequent: UI drawData/camera overlay/any GPU views that require app parsing
 };
 

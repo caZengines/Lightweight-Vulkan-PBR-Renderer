@@ -6,7 +6,6 @@
 
 #include <vulkan/vulkan_raii.hpp>
 
-#include "rhi/memory/vma_allocator.hpp"
 
 namespace platform {
 class Window;
@@ -15,9 +14,6 @@ class Window;
 struct RenderContext;
 
 namespace rhi {
-
-// Forward declarations within the rhi namespace
-class RhiFactory;
 
 // What the *surface* (not just the physical device) can actually do with
 
@@ -29,22 +25,19 @@ struct SurfaceTimingCapabilities {
     vk::PresentStageFlagsEXT   presentStageQueries          = {};
 };
 
+// Presentation preferences applied when a swapchain is created.
 struct SwapchainSettings {
-    vk::SampleCountFlagBits msaaSamples;
-    vk::PresentModeKHR preferredPresentMode;
+    vk::PresentModeKHR preferredPresentMode = vk::PresentModeKHR::eFifo;
 };
 
-// Swapchain + MSAA color resolve target + depth attachment.
-// Image-view creation and depth-format probing go through the injected
-// rhi::RhiFactory; present-mode preference and MSAA sample count come from
-// SwapchainSettings.
+// Presentation swapchain and its image views.
+// Owns only presentable surface resources; scene color/depth attachments and
+// their pipeline-dependent formats are owned by the render layer.
 class Swapchain final {
 public:
     explicit Swapchain(RenderContext& rct,
-                       VmaAllocator alloc,
                        const vk::raii::SurfaceKHR& surface,
                        platform::Window& window,
-                       const rhi::RhiFactory& factory,
                        const SwapchainSettings& settings);
 
     void recreateSwapChain(const vk::raii::SurfaceKHR& surface, platform::Window& window);
@@ -67,15 +60,6 @@ public:
         return timingCaps_;
     }
 
-    // Format of the depth attachment created alongside the swapchain — the
-    // pipeline spec must match it exactly.
-    [[nodiscard]] vk::Format                depthFormat()      const { return depthFormat_; }
-
-    [[nodiscard]] const VkImage               getcolorImage()     const { return colorImage_.getHandle(); }
-    [[nodiscard]] const VkImage               getDepthImage()     const { return depthImage_.getHandle(); }
-    [[nodiscard]] const vk::raii::ImageView&  getColorImageView() const { return colorImageView_; }
-    [[nodiscard]] const vk::raii::ImageView&  getDepthImageView() const { return depthImageView_; }
-
 private:
     using Capabilities = vk::SurfaceCapabilitiesKHR;
 
@@ -88,24 +72,15 @@ private:
     void createSwapChain(const vk::raii::SurfaceKHR& surface, platform::Window& window);
     void querySurfaceTimingCapabilities(const vk::raii::SurfaceKHR& surface);
     void createImageViews();
-    void createColorAndDepthResources();
 
     RenderContext&          rct_;
-    VmaAllocator            allocator_;
-    const rhi::RhiFactory&  factory_;
     SwapchainSettings       settings_;
 
     vk::raii::SwapchainKHR  swapChain_     = nullptr;
     vk::SurfaceFormatKHR    surfaceFormat_{};
     vk::Extent2D            extent_{};
-    vk::Format              depthFormat_   = vk::Format::eUndefined;
 
     SurfaceTimingCapabilities timingCaps_{};
-
-    rhi::VmaImage           colorImage_;
-    vk::raii::ImageView     colorImageView_ = nullptr;
-    rhi::VmaImage           depthImage_;
-    vk::raii::ImageView     depthImageView_ = nullptr;
 };
 
 }  // namespace rhi

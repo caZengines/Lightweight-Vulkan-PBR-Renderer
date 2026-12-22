@@ -24,6 +24,7 @@ constexpr std::array<int, static_cast<uint32_t>(Key::Count)> kGlfwKeys = {
     GLFW_KEY_7,
     GLFW_KEY_8,
     GLFW_KEY_9,
+    GLFW_KEY_KP_1,
     GLFW_KEY_KP_5,
     GLFW_KEY_SPACE,
     GLFW_KEY_LEFT_SHIFT,

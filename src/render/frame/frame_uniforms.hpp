@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <glm/glm.hpp>
 #include "render/frame/render_settings.hpp"
 
@@ -12,9 +13,10 @@ struct UniformBufferObject {
     alignas(16) glm::mat4 proj;
     alignas(16) glm::vec4 camPos;
     alignas(16) LightingSettings     light;
+    alignas(16) uint32_t  feaureMask;
 };
 
-static_assert(sizeof(UniformBufferObject) == 192, "UBO layout drifted from the slang shader");
+static_assert(sizeof(UniformBufferObject) == 208, "UBO layout drifted from the slang shader");
 
 
 

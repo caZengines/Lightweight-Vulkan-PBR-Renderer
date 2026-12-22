@@ -11,6 +11,7 @@ public struct UniformBuffer {
     public float4x4 proj;
     public float4 cameraPos;
     public Light light;
+    public uint32_t featureMask;
 };
 
 public[[vk::binding(0, 0)]] ConstantBuffer<UniformBuffer> ubo;

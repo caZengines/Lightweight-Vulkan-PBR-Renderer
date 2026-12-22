@@ -127,8 +127,8 @@ float4 fragMain(VertexOutput inVert) : SV_Target {
     float3 L = normalize(worldLightDir);
     float3 V = normalize(worldViewDir);
     float3 H = normalize(L + V);
-    float distance = length(worldLightDir);
-    float attenuation = 1.0 / (distance * distance); // Inverse square falloff
+    float dist = length(worldLightDir);
+    float attenuation = 1.0 / (dist * dist); // Inverse square falloff
     float3 radiance = ubo.light.color.rgb * ubo.light.intensity * attenuation;
     // calculate reflect direction;
     float3 R = reflect(-V, N_w);
@@ -137,14 +137,13 @@ float4 fragMain(VertexOutput inVert) : SV_Target {
     // === clearcoat ===
     float ccFactor = material.clearcoatFactor;
     float ccRoughness = material.clearcoatRoughness;
-    float3 Ncc = N_w;
-    float NdotVcc = saturate(dot(Ncc, V));
     float F_coat = 0.0;
-    float3 invF = 1;
+    float3 invF = float3(1.0);
 
     float3 ccSpec = float3(0.0);
     float3 ccAmbient = float3(0.0);
-    if (kHasClearcoat != 0) {
+    if (kHasClearcoat != 0 && ((ubo.featureMask & FEATURE_CLEARCOAT) != 0u)) {
+        float3 Ncc = N_w;
         float2 ccUv = applyClearcoatTextureTransform(
             0, selectUv((material.flags >> 1) & 1, inVert.UV0, inVert.UV1));
         ccFactor *= clearcoatMaps[0].Sample(clearcoatSamplers[0], ccUv).r;
@@ -165,9 +164,10 @@ float4 fragMain(VertexOutput inVert) : SV_Target {
             N * tncc.z
         );
 
+        float NdotVcc = saturate(dot(Ncc, V));
         F_coat = saturate((0.04 + 0.96 * pow(1.0 - NdotVcc, 5.0)) * ccFactor);
-        float3 invF = float3(1.0 - F_coat);
         if (F_coat > 0.0) {
+            invF = float3(1.0 - F_coat);
             float NdotLcc = saturate(dot(Ncc, L));
             float NdotHcc = saturate(dot(Ncc, H));
             float Dcc = DistributionGGX(NdotHcc, ccRoughness);
@@ -178,7 +178,7 @@ float4 fragMain(VertexOutput inVert) : SV_Target {
             float3 Rcc = reflect(-V, Ncc);
             float3 ccEnv = environmentMap.SampleLevel(
                                              environmentSampler, Rcc, ccRoughness * maxLod) .rgb;
-            float3 ccAmbient = ccEnv * F_coat * ao;
+            ccAmbient = ccEnv * F_coat * ao;
         }
     }
 
@@ -214,14 +214,10 @@ float4 fragMain(VertexOutput inVert) : SV_Target {
     float3 envDiff = environmentMap.SampleLevel(environmentSampler, N_w, maxLod).rgb;
 
     float3 envSpecTerm = envSpec * EnvBRDFApprox(f0, roughness, NdotV);
-    float3 ambient = (envSpec * kD * baseColor.rgb + envSpecTerm) * ao * invF;
+    float3 ambient = (envDiff * kD * baseColor.rgb + envSpecTerm) * ao * invF;
 
     float3 emission = emissive * material.emissiveFactor.rgb * invF;
     float3 color =emission + Lo + ambient + ccAmbient;
-
-    // === HDR TONE MAPPING AND GAMMA CORRECTION ===
-    // Apply Reinhard tone mapping to compress HDR values to [0,1] range
-    color = color / (color + float3(1.0, 1.0, 1.0));
 
     return float4(color, baseColor.a);
 }

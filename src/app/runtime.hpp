@@ -14,6 +14,11 @@ enum class RuntimeRequest : uint32_t {
     toggleSkybox     = 1u << 2,
     recreateSwapchain = 1u << 3,
 };
+
+enum class RenderFeature : uint32_t {
+    None = 0,
+    clearcoat = 1u << 0
+};
  
 class Runtime {
     public:

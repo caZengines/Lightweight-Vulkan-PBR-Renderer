@@ -9,24 +9,18 @@
 #include <vulkan/vulkan_raii.hpp>
 
 #include "platform/window.hpp"
-#include "rhi/device/rhi_factory.hpp"
 #include "rhi/device/render_context.hpp"
 
 namespace rhi {
 
 Swapchain::Swapchain(RenderContext& rct,
-                     VmaAllocator alloc,
                      const vk::raii::SurfaceKHR& surface,
                      platform::Window& window,
-                     const rhi::RhiFactory& factory,
                      const SwapchainSettings& settings)
     : rct_(rct),
-      allocator_(alloc),
-      factory_(factory),
       settings_(settings) {
     createSwapChain(surface, window);
     createImageViews();
-    createColorAndDepthResources();
 }
 
 void Swapchain::createSwapChain(const vk::raii::SurfaceKHR& surface, platform::Window& window) {
@@ -116,48 +110,6 @@ void Swapchain::createImageViews() {
     }
 }
 
-void Swapchain::createColorAndDepthResources() {
-    const vk::SampleCountFlagBits msaa = settings_.msaaSamples;
-
-    // Color resolve target (same format as the swapchain images).
-    vk::ImageCreateInfo colorCI{};
-    colorCI.setExtent({extent_.width, extent_.height, 1})
-           .setFormat(surfaceFormat_.format)
-           .setMipLevels(1)
-           .setSamples(msaa)
-           .setTiling(vk::ImageTiling::eOptimal)
-           .setUsage(vk::ImageUsageFlagBits::eTransientAttachment |
-                     vk::ImageUsageFlagBits::eColorAttachment)
-           .setImageType(vk::ImageType::e2D)
-           .setArrayLayers(1);
-    VmaAllocationCreateInfo allocCI{};
-    allocCI.usage = VMA_MEMORY_USAGE_GPU_ONLY;
-    colorImage_      = rhi::VmaImage(allocator_, static_cast<const VkImageCreateInfo&>(colorCI), allocCI);
-    colorImageView_  = factory_.createImageView(colorImage_, surfaceFormat_.format,
-                                                vk::ImageAspectFlagBits::eColor);
-
-    // Depth attachment — single probing point for the whole engine now.
-    static constexpr std::array<vk::Format, 3> kDepthCandidates{
-        vk::Format::eD32Sfloat, vk::Format::eD32SfloatS8Uint, vk::Format::eD24UnormS8Uint};
-    depthFormat_ = factory_.findSupportedFormat(
-        kDepthCandidates,
-        vk::ImageTiling::eOptimal,
-        vk::FormatFeatureFlagBits::eDepthStencilAttachment);
-
-    vk::ImageCreateInfo depthCI{};
-    depthCI.setExtent({extent_.width, extent_.height, 1})
-           .setFormat(depthFormat_)
-           .setMipLevels(1)
-           .setSamples(msaa)
-           .setTiling(vk::ImageTiling::eOptimal)
-           .setUsage(vk::ImageUsageFlagBits::eDepthStencilAttachment)
-           .setImageType(vk::ImageType::e2D)
-           .setArrayLayers(1);
-    depthImage_      = rhi::VmaImage(allocator_, static_cast<const VkImageCreateInfo&>(depthCI), allocCI);
-    depthImageView_  = factory_.createImageView(depthImage_, depthFormat_,
-                                                vk::ImageAspectFlagBits::eDepth);
-}
-
 void Swapchain::recreateSwapChain(const vk::raii::SurfaceKHR& surface, platform::Window& window) {
     // Minimized-window parking loop.
     int w = static_cast<int>(window.framebufferWidth());
@@ -172,14 +124,11 @@ void Swapchain::recreateSwapChain(const vk::raii::SurfaceKHR& surface, platform:
     cleanupSwapChain();
     createSwapChain(surface, window);
     createImageViews();
-    createColorAndDepthResources();
 }
 
 void Swapchain::cleanupSwapChain() {
     Image_.views.clear();
     swapChain_ = nullptr;
-    // color/depth VmaImages and their views release via RAII when this object
-    // dies.
 }
 
 uint32_t Swapchain::chooseMinImageCount(const Capabilities& caps) {

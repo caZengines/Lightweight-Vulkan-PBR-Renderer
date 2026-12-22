@@ -2,6 +2,8 @@
 
 #include "render/frame/frame_input.hpp"
 #include "render/pass/raster_pass.hpp"
+#include "render/shader_layouts.hpp"
+#include "render/shader_programs.hpp"
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -9,7 +11,6 @@
 #include <optional>
 #include <vector>
 #include <span>
-#include <string_view>
 
 
 #include <vulkan/vulkan_raii.hpp>
@@ -47,7 +48,6 @@ namespace render {
 
 class CommandRecorder;
 class FrameResources;
-class DescriptorSetLayoutLibrary;
 class PipelineLayout;
 class PipelineLayoutLibrary;
 class GraphicsPipeline;
@@ -78,14 +78,14 @@ public:
     struct FrameContext {
         uint32_t     imageIndex = 0;  // swapchain image acquired this frame
         uint32_t     frameIndex = 0;  // frame-in-flight slot (UBO / set / cmd)
-        RenderTarget target{};
+        SceneTarget   scene{};
+        PresentTarget present{};
     };
 
     struct Dependencies {
         RenderContext&                              rct;
         VmaAllocator                                alloc;
 
-        std::unique_ptr<DescriptorSetLayoutLibrary> setLayoutLibrary;
         rhi::DescriptorSetAllocator&                descriptorSets;  // app-owned, must outlive us
         const resource::ShaderLibrary&              shaders;         // app-owned
         rhi::CommandPool&                           graphicsPool;
@@ -94,9 +94,9 @@ public:
         const RuntimeSettings&                      settings;
         const vk::raii::SurfaceKHR&                 surface;
         platform::Window&                           window;
-        std::string_view                            spirvPath;       // absolute, from app::Config
-        std::string_view                            skyboxSpirvPath;
-        std::string_view                            computeSpirvPath;  
+        ShaderPrograms                              programs;        // absolute paths, from app::Config
+        ShaderLayouts                               layouts;         // into the app-owned layout library
+        vk::Sampler                                 hdrSampler = nullptr; // non-owning; must outlive the renderer
         const rhi::RhiFactory&                      factory;
     };
 
@@ -116,36 +116,59 @@ public:
 
 private:
     void createPipelines();
-    void ensureRasterPipelines(const RenderTarget& target);
-    [[nodiscard]] const GraphicsPipeline* skyboxPipelineFor(const RenderTarget& target);
-    [[nodiscard]] const GraphicsPipeline* particlePipelineFor(const RenderTarget& target);
+    void ensureRasterPipelines(const SceneTarget& target);
+    [[nodiscard]] const GraphicsPipeline* skyboxPipelineFor(const SceneTarget& target);
+    [[nodiscard]] const GraphicsPipeline* particlePipelineFor(const SceneTarget& target);
     [[nodiscard]] const GraphicsPipeline* rasterPipelineFor(
-        MaterialPipelineKey key, bool blend, const RenderTarget& target);
+        MaterialPipelineKey key, bool blend, const SceneTarget& target);
+    [[nodiscard]] const GraphicsPipeline* tonemapPipelineFor(vk::Format presentFormat);
+    void writeTonemapSet(uint32_t frame, const SceneTarget& scene);
     void fillUniformBuffer(uint32_t frame);
     void writeFrameSet(uint32_t frame);
     void recreateAfterResize();
+    void createSceneTarget();
+    void releaseSceneTarget();
 
     platform::Window&             window_;
     const vk::raii::SurfaceKHR&   surface_;
     RenderContext                 rct_;
+    VmaAllocator                  alloc_ = nullptr;
     scene::CameraManager&         cameras_;
     rhi::CommandPool&             graphicsPool_;
     resource::UploadQueue&        queue_;
     const rhi::RhiFactory&        rhiFactory_;
     const RuntimeSettings&        settings_;
     FrameInput                    frameInput_{};
-    rhi::SwapchainSettings        swapchainSettings_{};
-    std::string_view              spirvPath_;
-    std::string_view              skyboxSpirvPath_;
-    std::string_view              computeSpirvPath_;
+    ShaderPrograms                programs_;
+    const LayoutSet*              mainLayouts_ = nullptr;
+    const LayoutSet*              skyboxLayouts_ = nullptr;
+    const LayoutSet*              tonemapLayouts_ = nullptr;
     rhi::DescriptorSetAllocator&  descriptorSets_;
     const resource::ShaderLibrary& shaders_;
+    vk::Sampler                    hdrSampler_ = nullptr;
 
-    std::unique_ptr<DescriptorSetLayoutLibrary> setLayoutLibrary_;
+    struct SceneResources {
+        std::optional<rhi::VmaImage> colorImage;
+        std::optional<vk::raii::ImageView> colorView;
+
+        std::optional<rhi::VmaImage> resolveImage;
+        std::optional<vk::raii::ImageView> resolveView;
+
+        std::optional<rhi::VmaImage> depthImage;
+        std::optional<vk::raii::ImageView> depthView;
+
+        vk::Format              colorFormat = vk::Format::eUndefined;
+        vk::Format              depthFormat = vk::Format::eUndefined;
+        vk::SampleCountFlagBits samples     = vk::SampleCountFlagBits::e1;
+
+        void clear() noexcept;
+    };
+
     std::unique_ptr<PipelineLayoutLibrary>      pipelineLayouts_;
     std::unique_ptr<GraphicsPipelineLibrary>    graphicsPipelines_;
     std::unique_ptr<ComputePipelineLibrary>     computePipelines_;
     std::unique_ptr<rhi::Swapchain>             swapchain_;
+    SceneResources                              sceneResources_{};
     std::unique_ptr<FrameResources>             frames_;
     std::unique_ptr<ComputeResources>           computeResources_;
     std::unique_ptr<CommandRecorder>            recorder_;
@@ -157,9 +180,9 @@ private:
         vk::SampleCountFlagBits samples = vk::SampleCountFlagBits::e1;
     };
 
-    const LayoutSet*          layouts_         = nullptr;
     const PipelineLayout*     graphicsLayout_  = nullptr;
     const PipelineLayout*     skyboxLayout_    = nullptr;
+    const PipelineLayout*     tonemapLayout_   = nullptr;
     RasterVariants            rasterVariants_{};
     std::vector<RasterBucket> rasterOpaqueBuckets_;
     std::vector<RasterBucket> rasterBlendBuckets_;
@@ -168,7 +191,11 @@ private:
     std::vector<const RenderItem*>   blendDrawItems_;
     const GraphicsPipeline*   skyboxPipeline_      = nullptr;
     const GraphicsPipeline*   particlePipeline_    = nullptr;
+    const GraphicsPipeline*   tonemapPipeline_     = nullptr;
+    vk::Format                tonemapPipelineFormat_ = vk::Format::eUndefined;
     const ComputePipeline*    computePipeline_     = nullptr;
+    std::vector<rhi::DescriptorSetId> tonemapSetIds_;
+    std::vector<vk::DescriptorSet>    tonemapSetHandles_;
 
     uint32_t                frameCursor_     = 0;  // frame-in-flight slot for this frame
     bool                    cleaned_         = false;

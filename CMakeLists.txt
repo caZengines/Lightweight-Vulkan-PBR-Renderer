@@ -57,7 +57,7 @@ function(add_slang_shaders TARGET SOURCE OUT)
                 -emit-spirv-directly -fvk-use-entrypoint-name
                 -I ${CMAKE_CURRENT_SOURCE_DIR}/shaders/modules
                 -o ${OUT_ABS}
-        DEPENDS ${SOURCE} ${SHADER_DEPENDS}
+        DEPENDS ${SOURCE} ${ARGN}
         COMMENT "Compiling Slang shader ${SOURCE}"
         VERBATIM)
     add_custom_target(${TARGET} ALL DEPENDS ${OUT_ABS})
@@ -68,6 +68,8 @@ endfunction()
 add_slang_shaders(CompileRasterShaders  shaders/raster/shader.slang    shaders/raster/slang.spv)
 add_slang_shaders(CompileSkyboxShaders  shaders/scene/skybox.slang     shaders/scene/skybox.spv)
 add_slang_shaders(CompileComputeShaders shaders/compute/compute.slang  shaders/compute/compute.spv)
+add_slang_shaders(CompileTonemapShaders shaders/post_process/tonemap.slang shaders/post_process/tonemap.spv
+    shaders/post_process/fullscreen_triangle.slang)
 
 target_compile_definitions(main 
     PUBLIC SPIRV_REFLECT_USE_SYSTEM_SPIRV_H
@@ -116,6 +118,4 @@ foreach(dll
             COMMENT "Copying runtime DLL: ${dll}")
     endif()
 endforeach()
-
-
 

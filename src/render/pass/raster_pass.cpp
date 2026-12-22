@@ -16,23 +16,27 @@ RasterPass::RasterPass(RasterPassInput& input)
     : input_(input) {}
 
 void RasterPass::record(const PassContext& ctx) const {
-    assert(ctx.target.valid());
+    assert(ctx.scene.valid());
 
     vk::ClearValue clearColor = vk::ClearColorValue(0.027f, 0.034f, 0.051f, 1.0f);
     vk::ClearValue clearDepth = vk::ClearDepthStencilValue(1.0f, 0);
 
     vk::RenderingAttachmentInfo attachmentInfo;
-    attachmentInfo.setImageView(ctx.target.msaaView)
+    attachmentInfo.setImageView(ctx.scene.colorView)
                   .setImageLayout(vk::ImageLayout::eColorAttachmentOptimal)
-                  .setResolveImageView(ctx.target.presentView)
-                  .setResolveImageLayout(vk::ImageLayout::eColorAttachmentOptimal)
-                  .setResolveMode(vk::ResolveModeFlagBits::eAverage)
                   .setLoadOp(vk::AttachmentLoadOp::eClear)
-                  .setStoreOp(vk::AttachmentStoreOp::eDontCare)
                   .setClearValue(clearColor);
+    if (ctx.scene.samples != vk::SampleCountFlagBits::e1) {
+        attachmentInfo.setResolveImageView(ctx.scene.resolveView)
+                      .setResolveImageLayout(vk::ImageLayout::eColorAttachmentOptimal)
+                      .setResolveMode(vk::ResolveModeFlagBits::eAverage)
+                      .setStoreOp(vk::AttachmentStoreOp::eDontCare);
+    } else {
+        attachmentInfo.setStoreOp(vk::AttachmentStoreOp::eStore);
+    }
 
     vk::RenderingAttachmentInfo depthInfo;
-    depthInfo.setImageView(ctx.target.depthView)
+    depthInfo.setImageView(ctx.scene.depthView)
              .setImageLayout(vk::ImageLayout::eDepthAttachmentOptimal)
              .setLoadOp(vk::AttachmentLoadOp::eClear)
              .setStoreOp(vk::AttachmentStoreOp::eDontCare)
@@ -40,7 +44,7 @@ void RasterPass::record(const PassContext& ctx) const {
 
     vk::RenderingInfo renderingInfo;
     vk::Rect2D renderArea;
-    renderArea.setOffset({0, 0}).setExtent(ctx.target.extent);
+    renderArea.setOffset({0, 0}).setExtent(ctx.scene.extent);
     renderingInfo.setRenderArea(renderArea)
                  .setLayerCount(1)
                  .setColorAttachments(attachmentInfo)
@@ -48,10 +52,10 @@ void RasterPass::record(const PassContext& ctx) const {
 
     ctx.cmd.beginRendering(renderingInfo);
 
-    const float width = static_cast<float>(ctx.target.extent.width);
-    const float height = static_cast<float>(ctx.target.extent.height);
+    const float width = static_cast<float>(ctx.scene.extent.width);
+    const float height = static_cast<float>(ctx.scene.extent.height);
     ctx.cmd.setViewport(0, vk::Viewport(0.0f, 0.0f, width, height, 0.0f, 1.0f));
-    ctx.cmd.setScissor(0, vk::Rect2D(vk::Offset2D(0, 0), ctx.target.extent));
+    ctx.cmd.setScissor(0, vk::Rect2D(vk::Offset2D(0, 0), ctx.scene.extent));
 
     BindCache binder{};
 

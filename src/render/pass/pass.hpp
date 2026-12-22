@@ -12,7 +12,8 @@ class PipelineBase;
 // Shared per-frame inputs for Pass::record.
 struct PassContext {
     vk::raii::CommandBuffer& cmd;
-    const RenderTarget&      target;
+    const SceneTarget&       scene;
+    const PresentTarget&     present;
     vk::DescriptorSet        frameSet = nullptr;
 };
 

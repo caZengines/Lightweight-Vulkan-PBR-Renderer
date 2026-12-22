@@ -28,4 +28,4 @@ void Pass::BindCache::bind(const PassContext& ctx, const PipelineBase& pipeline)
     }
 }
 
-}
+} // namespace render

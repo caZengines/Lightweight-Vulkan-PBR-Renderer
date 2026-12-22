@@ -38,10 +38,6 @@ struct Config {
     // --- Rendering quality / presentation ---
     // msaaSamples is clamped to device-supported counts at renderer assembly.
     uint32_t           msaaSamples            = 4;
-    vk::PresentModeKHR preferredPresentMode   = vk::PresentModeKHR::eFifo;
-    // Frame-pacing target for VK_EXT_present_timing (ignored if the surface does
-    // not support present-at-relative-time). 0 disables the request.
-    double             targetFPS              = 0.0;
 
     // --- runtime settings ---
     std::array<std::string, 6> skyboxFacePaths{
@@ -60,10 +56,11 @@ struct Config {
 
     // Asset paths — stored relative, resolved to absolute in the constructor.
     std::string logPath           = "logs/engine.log";
-    std::string modelPath         = "assets/models/FixV.glb";
+    std::string modelPath         = "assets/models/fixV.glb";
     std::string shaderPath        = "shaders/raster/slang.spv";
     std::string computeShaderPath = "shaders/compute/compute.spv";
     std::string skyboxShaderPath  = "shaders/scene/skybox.spv";
+    std::string tonemapShaderPath = "shaders/post_process/tonemap.spv";
     std::vector<std::string> skyboxPaths{};
 
     Config() {
@@ -73,6 +70,7 @@ struct Config {
         shaderPath        = platform::PlatformUtils::assetPath(shaderPath);
         computeShaderPath = platform::PlatformUtils::assetPath(computeShaderPath);
         skyboxShaderPath  = platform::PlatformUtils::assetPath(skyboxShaderPath);
+        tonemapShaderPath = platform::PlatformUtils::assetPath(tonemapShaderPath);
         skyboxPaths       = platform::PlatformUtils::assetPath(std::span<const std::string>(skyboxFacePaths));
     }
 };

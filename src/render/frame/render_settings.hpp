@@ -6,7 +6,7 @@ namespace render {
 
 struct DisplaySettings {
     vk::SampleCountFlagBits msaaSamples          = vk::SampleCountFlagBits::e4;
-    vk::PresentModeKHR      preferredPresentMode = vk::PresentModeKHR::eMailbox;
+    vk::PresentModeKHR      preferredPresentMode = vk::PresentModeKHR::eFifo;
     double                  targetFPS            = 0.0; 
 };
 
@@ -27,6 +27,7 @@ struct RuntimeSettings {
     DisplaySettings  display{};
     SkyboxSettings   skybox{};
     LightingSettings lighting{};
+    uint32_t         renderFeature{0};
     float            exposure = 1.0f;      // Reserved for tone mapping
 };
 

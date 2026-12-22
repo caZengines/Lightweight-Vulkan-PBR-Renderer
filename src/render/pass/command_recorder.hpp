@@ -1,13 +1,16 @@
 #pragma once
 
-
-#include <vulkan/vulkan_raii.hpp>
-
 #include "render/frame/render_target.hpp"
 
 namespace rhi {
 class RhiFactory;
 }  // namespace rhi
+
+namespace vk {
+namespace raii {
+class CommandBuffer;
+} // namepsace raii
+} // namespace vk
 
 namespace render {
 
@@ -17,8 +20,13 @@ class CommandRecorder final {
 public:
     explicit CommandRecorder(const rhi::RhiFactory& factory) noexcept;
 
-    void begin(vk::raii::CommandBuffer& cmd, const RenderTarget& target);
-    void end(vk::raii::CommandBuffer& cmd, const RenderTarget& target);
+    void begin(vk::raii::CommandBuffer& cmd,
+               const SceneTarget& scene,
+               const PresentTarget& present);
+
+    void prepareSceneForSampling(vk::raii::CommandBuffer& cmd, const SceneTarget& scene);
+
+    void end(vk::raii::CommandBuffer& cmd, const PresentTarget& present);
 
 private:
     const rhi::RhiFactory& factory_;

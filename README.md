@@ -41,6 +41,10 @@ the accumulated presentation error instead of the raw `1/targetFPS` period, and/
 
 3.GltfPrimitive needs record local AABB_min and AABB_max for convenienting for intersection of rays in the future.
 
+4.Introduce a ShaderId registry once more than about six shader modules are involved. Shader paths and
+entry-point names are currently explicit fields in `render::ShaderPrograms`, configured in `App::initRender`;
+replace that with id-based lookup instead of adding more hardcoded program fields.
+
 ---
 
 ### Introduction

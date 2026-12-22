@@ -9,3 +9,6 @@ public static const float INV_EPSILON = 1e6;
 // Material properties
 public static const uint kMatFlagAlphaMask = 1u << 0;
 public static const uint kMatFlagClearcoat = 1u << 1;
+
+// Render Featrue
+public static const uint32_t FEATURE_CLEARCOAT = 1u << 0;

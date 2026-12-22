@@ -123,9 +123,13 @@ GraphicsPipeline createGraphicsPipeline(vk::raii::Device& device,
                                        const resource::ShaderLibrary& shaders,
                                        std::string_view spirvPath,
                                        const GraphicsPipelineSpec& spec) {
-    if (spec.colorFormat == vk::Format::eUndefined ||
-        spec.depthFormat == vk::Format::eUndefined) {
-        throw std::invalid_argument("GraphicsPipelineSpec requires color and depth formats");
+    if (spec.colorFormat == vk::Format::eUndefined) {
+        throw std::invalid_argument("GraphicsPipelineSpec requires a color format");
+    }
+    if (spec.depthFormat == vk::Format::eUndefined &&
+        (spec.depthTest || spec.depthWrite)) {
+        throw std::invalid_argument(
+            "GraphicsPipelineSpec requires a depth format when depth test/write is enabled");
     }
     if (spec.vertEntry.empty() || spec.fragEntry.empty()) {
         throw std::invalid_argument("GraphicsPipelineSpec requires vertex and fragment entry points");

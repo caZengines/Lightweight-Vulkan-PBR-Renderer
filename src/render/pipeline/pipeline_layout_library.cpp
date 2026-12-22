@@ -1,6 +1,7 @@
 #include "render/pipeline/pipeline_layout_library.hpp"
-#include "render/descriptor/descriptor_set_layout_library.hpp"
 
+#include <algorithm>
+#include <tuple>
 #include <utility>
 
 namespace render {
@@ -32,62 +33,34 @@ vk::ShaderStageFlags PipelineLayout::pushConstantStages() const noexcept {
     return stages;
 }
 
-PipelineLayoutLibrary::PipelineLayoutLibrary(RenderContext& rct, const DescriptorSetLayoutLibrary& layoutLibrary)
-    : rct_(rct), dsl_(layoutLibrary) {}
+PipelineLayoutLibrary::PipelineLayoutLibrary(RenderContext& rct) : rct_(rct) {}
 
 namespace {
-void normalizeKey(std::vector<std::string>& paths,
-                  std::vector<PushConstantRangeSpec>& pcs) {
-    std::ranges::sort(paths);
-    paths.erase(std::unique(paths.begin(), paths.end()), paths.end());
-
+void normalizePushConstants(std::vector<PushConstantRangeSpec>& pcs) {
     std::ranges::sort(pcs, [](const PushConstantRangeSpec& a,
                               const PushConstantRangeSpec& b) {
         return std::tuple{a.offset, a.size, static_cast<uint32_t>(a.stages)} <
                std::tuple{b.offset, b.size, static_cast<uint32_t>(b.stages)};
     });
 }
-
 } // namespace
 
-size_t PipelineLayoutLibrary::KeyHash::operator()(const Key& k) const noexcept {
-    auto combine = [](uint64_t& seed, uint64_t v) {
-        seed ^= v + 0x9e3779b97f4a7c15ULL + (seed << 6) + (seed >> 2);
-    };
-
-    uint64_t h = 0;
-    for (const auto& p : k.paths) {
-        combine(h, static_cast<uint64_t>(std::hash<std::string>{}(p)));
-    }
-    for (const auto& pc : k.pcs) {
-        combine(h, static_cast<uint32_t>(pc.stages));
-        combine(h, pc.offset);
-        combine(h, pc.size);
-    }
-    return static_cast<size_t>(h);
-}
-
-const PipelineLayout& PipelineLayoutLibrary::getFor(std::span<const std::string_view> paths,
+const PipelineLayout& PipelineLayoutLibrary::getFor(
+            std::span<const vk::DescriptorSetLayout> setLayouts,
             std::span<const PushConstantRangeSpec> pcs) {
-    Key key{};
-    key.paths.reserve(paths.size());
-    for (const auto& p : paths) key.paths.emplace_back(p);
-    key.pcs.assign(pcs.begin(), pcs.end());
-    normalizeKey(key.paths, key.pcs);
+    PipelineLayoutSpec spec{};
+    spec.setLayouts.assign(setLayouts.begin(), setLayouts.end());
+    spec.pushConstants.assign(pcs.begin(), pcs.end());
+    normalizePushConstants(spec.pushConstants);
 
-    if(auto it = cache_.find(key); it != cache_.end()) {
+    if (const auto it = cache_.find(spec); it != cache_.end()) {
         return *it->second;
     }
 
-    const LayoutSet& ls = dsl_.layoutSetFor(paths);
-
-    PipelineLayoutSpec spec{};
-    spec.setLayouts = ls.bySetIndex;
-    spec.pushConstants = key.pcs;
-
-    auto layout = 
-                std::unique_ptr<PipelineLayout>(new PipelineLayout(rct_, std::move(spec)));
-    auto [it, _] = cache_.emplace(std::move(key), std::move(layout));
+    // make_unique cannot access the private constructor even from this friend.
+    auto layout = std::unique_ptr<PipelineLayout>(new PipelineLayout(rct_, spec));
+    auto [it, inserted] = cache_.emplace(std::move(spec), std::move(layout));
+    (void)inserted;
     return *it->second;
 }
 

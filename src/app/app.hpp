@@ -36,6 +36,7 @@ class ShaderLibrary;
 } // namespace resource
 
 namespace render {
+class DescriptorSetLayoutLibrary;
 class Renderer;
 } // namespace render
 
@@ -95,12 +96,17 @@ private:
 
     // --- resource (Layer 2) ---
     std::unique_ptr<resource::UploadQueue>       uploadQueue_;
-    std::unique_ptr<resource::AssetRegistry>      assetRegistry_;
+    std::unique_ptr<resource::AssetRegistry>     assetRegistry_;
     std::unique_ptr<resource::ResourceRegistry>  resourceRegistry_;
     std::unique_ptr<Sampler>                     albedoSampler_;
     std::unique_ptr<Sampler>                     normalSampler_;
     std::unique_ptr<Sampler>                     environmentSampler_;
+    std::unique_ptr<Sampler>                     hdrSampler_; 
     std::unique_ptr<resource::ShaderLibrary>     shaderLibrary_;
+    // Owns the reflected descriptor layouts shared by material/frame sets and
+    // pipeline layouts. Declared before the pool and renderer so it outlives
+    // every descriptor set and pipeline layout that references them.
+    std::unique_ptr<render::DescriptorSetLayoutLibrary> setLayoutLibrary_;
     
     // The descriptor pool lives in rhi but is owned here: it must outlive both
     // the material sets (referenced by Material) and the renderer's per-frame

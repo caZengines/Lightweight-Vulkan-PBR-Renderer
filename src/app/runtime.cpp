@@ -10,6 +10,9 @@ void Runtime::update(ActionContext& actions, float dt) {
         bool visible = settings_.skybox.visible;
         settings_.skybox.visible = visible ? false : true;
     }
+    if(actions.onActivated(Action::toggleClearcoat)) {
+        settings_.renderFeature ^= static_cast<uint32_t>(RenderFeature::clearcoat);
+    }
 }
 
 void Runtime::request(RuntimeRequest r) noexcept {

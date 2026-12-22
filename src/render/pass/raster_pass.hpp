@@ -41,7 +41,8 @@ struct RasterPassInput {
 };
 
 // Dynamic-rendering graphics pass.
-// Depends on render::GraphicsPipeline, render::Material and render::RenderTarget.
+// Depends on render::GraphicsPipeline, render::Material, render::SceneTarget
+// and render::PresentTarget.
 class RasterPass final : public Pass {
 public:
     explicit RasterPass(RasterPassInput& input);

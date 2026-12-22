@@ -3,7 +3,7 @@
 #include "platform/log.hpp"
 #include "platform/cpu.h"
 #include "resource/gpu/texturegpu.hpp"
-#include "rhi/device/rhi_factory.hpp"
+#include "resource/gpu/shader_library.hpp"
 
 
 #include <algorithm>
@@ -15,15 +15,19 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <glm/glm.hpp>
 
 
 #include <vulkan/vulkan_raii.hpp>
+#include "rhi/memory/vma_allocator.hpp"
 #include "vulkan/vulkan.hpp"
 
 #include "rhi/command/command_pool.hpp"
 #include "rhi/present/swapchain.hpp"
+#include "rhi/device/render_context.hpp"
+#include "rhi/device/rhi_factory.hpp"
 #include "render/material/material.hpp"
 #include "render/material/material_pipeline_key.hpp"
 #include "render/pass/command_recorder.hpp"
@@ -34,6 +38,8 @@
 #include "render/frame/frame_input.hpp"
 #include "render/pass/pass.hpp"
 #include "render/pass/raster_pass.hpp"
+#include "render/post_process/post_process_pipeline_spec.hpp"
+#include "render/post_process/tonemap_pass.hpp"
 #include "render/compute/compute_pass.hpp"
 #include "render/compute/compute_resources.hpp"
 #include "render/compute/compute_pipeline_library.hpp"
@@ -42,8 +48,8 @@
 #include "render/pipeline/graphics_pipeline.hpp"
 #include "render/pipeline/graphics_pipeline_spec.hpp"
 #include "render/pipeline/pipeline_layout_library.hpp"
-#include "resource/gpu/shader_library.hpp"
-#include "rhi/device/render_context.hpp"
+#include "rhi/descriptor/descriptor_write.hpp"
+#include "rhi/descriptor/descriptor_writer.hpp"
 #include "scene/camera_manager.hpp"
 
 namespace render {
@@ -248,45 +254,47 @@ Renderer::Renderer(Dependencies deps)
     : window_(deps.window),
       surface_(deps.surface),
       rct_(deps.rct),
+      alloc_(deps.alloc),
       cameras_(deps.cameras),
       graphicsPool_(deps.graphicsPool),
       queue_(deps.queue),
       rhiFactory_(deps.factory),
       settings_(deps.settings),
-      spirvPath_(deps.spirvPath),
-      skyboxSpirvPath_(deps.skyboxSpirvPath),
-      computeSpirvPath_(deps.computeSpirvPath),
+      programs_(std::move(deps.programs)),
+      mainLayouts_(deps.layouts.main),
+      skyboxLayouts_(deps.layouts.skybox),
+      tonemapLayouts_(deps.layouts.tonemap),
       descriptorSets_(deps.descriptorSets),
       shaders_(deps.shaders),
-      setLayoutLibrary_(std::move(deps.setLayoutLibrary)) {
-    if (!setLayoutLibrary_) {
-        throw std::invalid_argument("Renderer requires a DescriptorSetLayoutLibrary");
+      hdrSampler_(deps.hdrSampler) {
+    if (!mainLayouts_) {
+        throw std::invalid_argument("Renderer requires a resolved main shader layout");
     }
-    swapchainSettings_.msaaSamples = settings_.display.msaaSamples;
-    swapchainSettings_.preferredPresentMode = settings_.display.preferredPresentMode;
+    if (!tonemapLayouts_ || !programs_.hasTonemap()) {
+        throw std::invalid_argument("Renderer requires a resolved tonemap shader layout");
+    }
+    if (!hdrSampler_) {
+        throw std::invalid_argument("Renderer requires a valid HDR sampler");
+    }
+    pipelineLayouts_ = std::make_unique<PipelineLayoutLibrary>(rct_);
 
-    pipelineLayouts_ = std::make_unique<PipelineLayoutLibrary>(rct_, *setLayoutLibrary_);
-
-    swapchain_ = std::make_unique<rhi::Swapchain>(rct_, deps.alloc, surface_, window_,
-                                                  rhiFactory_, swapchainSettings_);
+    const rhi::SwapchainSettings swapchainSettings{
+        .preferredPresentMode = settings_.display.preferredPresentMode};
+    swapchain_ = std::make_unique<rhi::Swapchain>(rct_, surface_, window_,
+                                                  swapchainSettings);
+    createSceneTarget();
 
     presentController.setSurfaceSupport(toSurfaceSupport(swapchain_->timingCapabilities()));
 
     presentController.queryTimingProperties(*rct_.device, *swapchain_->swapChain());
     presentController.queryTimeDomains(*rct_.device, *swapchain_->swapChain());
-    // Set 0's layout and table come from the shared DescriptorSetLayoutLibrary.
-    const std::array<std::string_view, 2> pathStorage{spirvPath_, computeSpirvPath_};
-    const std::span<const std::string_view> layoutPaths{
-        pathStorage.data(), computeSpirvPath_.empty() ? 1u : 2u};
-    layouts_ = &setLayoutLibrary_->layoutSetFor(layoutPaths);
-
     frames_ = std::make_unique<FrameResources>();
     frames_->init(rct_.device,
                   graphicsPool_,
                   deps.alloc,
                   descriptorSets_,
-                  layouts_->bySetIndex[0],
-                  layouts_->bindingTables[0],
+                  mainLayouts_->bySetIndex[0],
+                  mainLayouts_->bindingTables[0],
                   static_cast<uint32_t>(swapchain_->Image_.images.size()));
     createPipelines();
 }
@@ -296,19 +304,22 @@ Renderer::~Renderer() {
 }
 
 void Renderer::createPipelines() {
-    const std::array<std::string_view, 2> pathStorage{spirvPath_, computeSpirvPath_};
-    const std::span<const std::string_view> layoutPaths{
-        pathStorage.data(), computeSpirvPath_.empty() ? 1u : 2u};
+    const std::string_view materialPath = programs_.material.path;
+    const std::string_view computePath = programs_.compute.path;
 
     std::vector<PushConstantRangeSpec> graphicsPushConstants;
-    if (const auto& pc = shaders_.pushConstant(spirvPath_)) {
+    if (const auto& pc = shaders_.pushConstant(materialPath)) {
         graphicsPushConstants.emplace_back(
             PushConstantRangeSpec{pc->stageFlags, pc->offset, pc->size});
     }
 
     std::vector<PushConstantRangeSpec> computePushConstants;
-    if (!computeSpirvPath_.empty()) {
-        if (const auto& pc = shaders_.pushConstant(computeSpirvPath_)) {
+    if (programs_.hasCompute()) {
+        if (mainLayouts_->bySetIndex.size() <= 2 || mainLayouts_->bindingTables.size() <= 2) {
+            throw std::runtime_error(
+                "compute program requires descriptor set 2 in the main layout");
+        }
+        if (const auto& pc = shaders_.pushConstant(computePath)) {
             computePushConstants.emplace_back(
                 PushConstantRangeSpec{pc->stageFlags, pc->offset, pc->size});
         }
@@ -316,37 +327,37 @@ void Renderer::createPipelines() {
         computeResources_->init(rct_.device, 
                                 descriptorSets_, 
                                 queue_, 
-                                layouts_->bySetIndex[2], 
-                                layouts_->bindingTables[2], 
+                                mainLayouts_->bySetIndex[2], 
+                                mainLayouts_->bindingTables[2], 
                                 kMaxFramesInFlight);
     }
 
-    const PipelineLayout& graphicsLayout =
-        pipelineLayouts_->getFor(layoutPaths, graphicsPushConstants);
-    graphicsLayout_ = &graphicsLayout;
+    graphicsLayout_ = &pipelineLayouts_->getFor(mainLayouts_->bySetIndex,
+                                                graphicsPushConstants);
 
     graphicsPipelines_ = std::make_unique<GraphicsPipelineLibrary>(rct_.device, shaders_);
     computePipelines_  = std::make_unique<ComputePipelineLibrary>(rct_.device, shaders_);
 
     // The skybox shader declares only the global Set 0, so it gets a Set-0-only
     // pipeline layout.
-    if (!skyboxSpirvPath_.empty()) {
-        const std::array<std::string_view, 1> skyboxPaths{skyboxSpirvPath_};
-        skyboxLayout_ = &pipelineLayouts_->getFor(skyboxPaths);
+    if (skyboxLayouts_) {
+        skyboxLayout_ = &pipelineLayouts_->getFor(skyboxLayouts_->bySetIndex);
     }
 
-    if (!computeSpirvPath_.empty()) {
+    if (programs_.hasCompute()) {
         const PipelineLayout& computeLayout =
-            pipelineLayouts_->getFor(layoutPaths, computePushConstants);
+            pipelineLayouts_->getFor(mainLayouts_->bySetIndex, computePushConstants);
+        ComputePipelineSpec computeSpec{};
+        computeSpec.entryPoint = programs_.compute.entry;
         computePipeline_ = &computePipelines_->get(
-            computeLayout, computeSpirvPath_, ComputePipelineSpec{});
+            computeLayout, computePath, computeSpec);
         platform::LogLocator::get().write(
             platform::LogLevel::Info,
-            "[renderer] compute pipeline created: " + std::string(computeSpirvPath_));
+            "[renderer] compute pipeline created: " + std::string(computePath));
     }
 
     {
-        const auto constants = shaders_.specializationConstants(spirvPath_);
+        const auto constants = shaders_.specializationConstants(materialPath);
         for(const auto& info : kActiveMaterialUvSlots) {
             const resource::ReflectSpecializationConstant* found = nullptr;
             for(const auto& c : constants) { 
@@ -359,7 +370,7 @@ void Renderer::createPipelines() {
                     available += c.name;
                 }
                 throw std::runtime_error(
-                    "missing specialization constant in " + std::string(spirvPath_) +
+                    "missing specialization constant in " + std::string(materialPath) +
                     "; available: [" + available + "]");
             }
             platform::LogLocator::get().write(
@@ -375,7 +386,7 @@ void Renderer::createPipelines() {
             if (it == constants.end()) {
                 throw std::runtime_error(
                     "missing specialization constant id=" + std::to_string(id) +
-                    " in " + std::string(spirvPath_));
+                    " in " + std::string(materialPath));
             }
             platform::LogLocator::get().write(
                 platform::LogLevel::Info,
@@ -383,9 +394,33 @@ void Renderer::createPipelines() {
         }
     }
     recorder_ = std::make_unique<CommandRecorder>(rhiFactory_);
+
+    if (tonemapLayouts_->bySetIndex.size() <= 3 ||
+        tonemapLayouts_->bindingTables.size() <= 3) {
+        throw std::runtime_error(
+            "tonemap program requires descriptor set 3 in its layout");
+    }
+    std::vector<PushConstantRangeSpec> tonemapPushConstants;
+    if (const auto& pc = shaders_.pushConstant(programs_.tonemap.path)) {
+        tonemapPushConstants.emplace_back(
+            PushConstantRangeSpec{pc->stageFlags, pc->offset, pc->size});
+    }
+    tonemapLayout_ = &pipelineLayouts_->getFor(tonemapLayouts_->bySetIndex,
+                                               tonemapPushConstants);
+
+    const std::vector<rhi::DescriptorSetAllocator::AllocatedSet> tonemapSets =
+        descriptorSets_.allocate(tonemapLayouts_->bySetIndex[3],
+                                 tonemapLayouts_->bindingTables[3],
+                                 kMaxFramesInFlight);
+    tonemapSetIds_.reserve(tonemapSets.size());
+    tonemapSetHandles_.reserve(tonemapSets.size());
+    for (const auto& set : tonemapSets) {
+        tonemapSetIds_.push_back(set.id);
+        tonemapSetHandles_.push_back(set.set);
+    }
 }
 
-void Renderer::ensureRasterPipelines(const RenderTarget& target) {
+void Renderer::ensureRasterPipelines(const SceneTarget& target) {
     if (rasterVariants_.colorFormat == target.colorFormat &&
         rasterVariants_.depthFormat == target.depthFormat &&
         rasterVariants_.samples     == target.samples) {
@@ -407,9 +442,9 @@ void Renderer::ensureRasterPipelines(const RenderTarget& target) {
             " samples=" + std::to_string(static_cast<int>(target.samples)));
 }
 
-const GraphicsPipeline* Renderer::skyboxPipelineFor(const RenderTarget& target) {
+const GraphicsPipeline* Renderer::skyboxPipelineFor(const SceneTarget& target) {
     if (skyboxPipeline_) return skyboxPipeline_;
-    if (!skyboxLayout_) return nullptr;
+    if (!skyboxLayout_ || programs_.skybox.path.empty()) return nullptr;
 
     GraphicsPipelineSpec spec{};
     spec.colorFormat = target.colorFormat;
@@ -422,16 +457,16 @@ const GraphicsPipeline* Renderer::skyboxPipelineFor(const RenderTarget& target) 
     spec.depthWrite = false;
     spec.depthCompareOp = vk::CompareOp::eLessOrEqual;
     spec.blendEnable = false;
-    spec.vertEntry = "skyboxVertMain";
-    spec.fragEntry = "skyboxFragMain";
+    spec.vertEntry = programs_.skybox.vertexEntry;
+    spec.fragEntry = programs_.skybox.fragmentEntry;
 
-    skyboxPipeline_ = &graphicsPipelines_->get(*skyboxLayout_, skyboxSpirvPath_, spec);
+    skyboxPipeline_ = &graphicsPipelines_->get(*skyboxLayout_, programs_.skybox.path, spec);
     return skyboxPipeline_;
 }
 
-const GraphicsPipeline* Renderer::particlePipelineFor(const RenderTarget& target) {
+const GraphicsPipeline* Renderer::particlePipelineFor(const SceneTarget& target) {
     if (particlePipeline_) return particlePipeline_;
-    if (!computePipeline_) return nullptr;
+    if (!computePipeline_ || programs_.particles.path.empty()) return nullptr;
 
     GraphicsPipelineSpec spec{};
     spec.colorFormat = target.colorFormat;
@@ -442,16 +477,16 @@ const GraphicsPipeline* Renderer::particlePipelineFor(const RenderTarget& target
     spec.depthTest = true;
     spec.depthWrite = false;
     spec.blendEnable = false;
-    spec.vertEntry = "particleVertMain";
-    spec.fragEntry = "particleFragMain";
+    spec.vertEntry = programs_.particles.vertexEntry;
+    spec.fragEntry = programs_.particles.fragmentEntry;
     spec.vertexLayout = {};
 
-    particlePipeline_ = &graphicsPipelines_->get(*graphicsLayout_, spirvPath_, spec);
+    particlePipeline_ = &graphicsPipelines_->get(*graphicsLayout_, programs_.particles.path, spec);
     return particlePipeline_;
 }
 
 const GraphicsPipeline* Renderer::rasterPipelineFor(
-MaterialPipelineKey key, bool blend, const RenderTarget& target) {
+MaterialPipelineKey key, bool blend, const SceneTarget& target) {
     const uint32_t index = key & (kMaterialPipelineVariantCount - 1u);
     const GraphicsPipeline*& slot = rasterVariants_.pipelines[blend ? 1u : 0u][index];
     if(slot) return slot;
@@ -463,6 +498,8 @@ MaterialPipelineKey key, bool blend, const RenderTarget& target) {
     spec.vertexLayout = meshVertexLayout();
     spec.depthWrite  = !blend;
     spec.blendEnable = blend;
+    spec.vertEntry = programs_.material.vertexEntry;
+    spec.fragEntry = programs_.material.fragmentEntry;
 
     spec.SpecializationConstants.reserve(kActiveMaterialUvSlots.size() + 2);
     std::string detail;
@@ -482,7 +519,7 @@ MaterialPipelineKey key, bool blend, const RenderTarget& target) {
     spec.SpecializationConstants.emplace_back(
         SpecializationConstantValue{6u, hasClearcoat});
 
-    slot = &graphicsPipelines_->get(*graphicsLayout_, spirvPath_, spec);
+    slot = &graphicsPipelines_->get(*graphicsLayout_, programs_.material.path, spec);
     platform::LogLocator::get().write(
         platform::LogLevel::Info,
         "[renderer] raster pipeline variant created: key=" + std::to_string(key) +
@@ -491,8 +528,144 @@ MaterialPipelineKey key, bool blend, const RenderTarget& target) {
     return slot;
 }
 
+const GraphicsPipeline* Renderer::tonemapPipelineFor(vk::Format presentFormat) {
+    if (tonemapPipeline_ && tonemapPipelineFormat_ == presentFormat) {
+        return tonemapPipeline_;
+    }
+    if (!tonemapLayout_) return nullptr;
+
+    PostProcessPipelineSpec passSpec{
+        .colorFormat = presentFormat,
+        .fragmentEntry = programs_.tonemap.fragmentEntry,
+    };
+    tonemapPipeline_ = &graphicsPipelines_->get(
+        *tonemapLayout_, programs_.tonemap.path, passSpec.toGraphicsPipelineSpec());
+    tonemapPipelineFormat_ = presentFormat;
+    platform::LogLocator::get().write(
+        platform::LogLevel::Info,
+        "[renderer] tonemap pipeline created: format=" +
+            std::to_string(static_cast<int>(presentFormat)));
+    return tonemapPipeline_;
+}
+
+void Renderer::writeTonemapSet(uint32_t frame, const SceneTarget& scene) {
+    assert(frame < tonemapSetHandles_.size());
+    assert(tonemapLayouts_ && tonemapLayouts_->bindingTables.size() > 3);
+
+    const vk::ImageView hdrView =
+        scene.samples != vk::SampleCountFlagBits::e1 ? scene.resolveView : scene.colorView;
+
+    vk::DescriptorImageInfo hdrInfo;
+    hdrInfo.setImageView(hdrView)
+           .setImageLayout(vk::ImageLayout::eShaderReadOnlyOptimal);
+    vk::DescriptorImageInfo samplerInfo;
+    samplerInfo.setSampler(hdrSampler_);
+
+    const std::array<vk::DescriptorImageInfo, 1> hdrInfos{hdrInfo};
+    const std::array<vk::DescriptorImageInfo, 1> samplerInfos{samplerInfo};
+    const std::array<rhi::DescriptorWrite, 2> values{
+        rhi::imageWrite("sceneHdr", hdrInfos),
+        rhi::imageWrite("sceneHdrSampler", samplerInfos),
+    };
+
+    rhi::DescriptorWriter writer(rct_.device,
+                                 tonemapSetHandles_[frame],
+                                 tonemapLayouts_->bindingTables[3]);
+    writer.writeAll(values);
+    writer.flush();
+}
+
+void Renderer::createSceneTarget() {
+    releaseSceneTarget();
+
+    const vk::Extent2D extent = swapchain_->getExtent();
+    const vk::Format sceneColorFormat = vk::Format::eR16G16B16A16Sfloat;
+    const vk::SampleCountFlagBits samples = settings_.display.msaaSamples;
+    const bool useResolve = samples != vk::SampleCountFlagBits::e1;
+
+    vk::ImageUsageFlags colorUsage = vk::ImageUsageFlagBits::eColorAttachment;
+    if (useResolve) {
+        colorUsage |= vk::ImageUsageFlagBits::eTransientAttachment;
+    } else {
+        colorUsage |= vk::ImageUsageFlagBits::eSampled;
+    }
+
+    vk::ImageCreateInfo colorCI{};
+    colorCI.setExtent({extent.width, extent.height, 1})
+           .setFormat(sceneColorFormat)
+           .setMipLevels(1)
+           .setSamples(samples)
+           .setTiling(vk::ImageTiling::eOptimal)
+           .setUsage(colorUsage)
+           .setImageType(vk::ImageType::e2D)
+           .setArrayLayers(1);
+    VmaAllocationCreateInfo allocCI{};
+    allocCI.usage = VMA_MEMORY_USAGE_GPU_ONLY;
+    sceneResources_.colorImage.emplace(
+        alloc_, static_cast<const VkImageCreateInfo&>(colorCI), allocCI);
+    sceneResources_.colorView.emplace(rhiFactory_.createImageView(
+        *sceneResources_.colorImage, sceneColorFormat, vk::ImageAspectFlagBits::eColor));
+
+    static constexpr std::array<vk::Format, 3> kDepthCandidates{
+        vk::Format::eD32Sfloat, vk::Format::eD32SfloatS8Uint, vk::Format::eD24UnormS8Uint};
+    const vk::Format depthFormat = rhiFactory_.findSupportedFormat(
+        kDepthCandidates,
+        vk::ImageTiling::eOptimal,
+        vk::FormatFeatureFlagBits::eDepthStencilAttachment);
+
+    vk::ImageCreateInfo depthCI{};
+    depthCI.setExtent({extent.width, extent.height, 1})
+           .setFormat(depthFormat)
+           .setMipLevels(1)
+           .setSamples(samples)
+           .setTiling(vk::ImageTiling::eOptimal)
+           .setUsage(vk::ImageUsageFlagBits::eDepthStencilAttachment)
+           .setImageType(vk::ImageType::e2D)
+           .setArrayLayers(1);
+    sceneResources_.depthImage.emplace(
+        alloc_, static_cast<const VkImageCreateInfo&>(depthCI), allocCI);
+    sceneResources_.depthView.emplace(rhiFactory_.createImageView(
+        *sceneResources_.depthImage, depthFormat, vk::ImageAspectFlagBits::eDepth));
+
+    if (useResolve) {
+        vk::ImageCreateInfo resolveCI{};
+        resolveCI.setExtent({extent.width, extent.height, 1})
+                 .setFormat(sceneColorFormat)
+                 .setMipLevels(1)
+                 .setSamples(vk::SampleCountFlagBits::e1)
+                 .setTiling(vk::ImageTiling::eOptimal)
+                 .setUsage(vk::ImageUsageFlagBits::eColorAttachment |
+                           vk::ImageUsageFlagBits::eSampled)
+                 .setImageType(vk::ImageType::e2D)
+                 .setArrayLayers(1)
+                 .setSharingMode(vk::SharingMode::eExclusive)
+                 .setInitialLayout(vk::ImageLayout::eUndefined);
+        sceneResources_.resolveImage.emplace(
+            alloc_, static_cast<const VkImageCreateInfo&>(resolveCI), allocCI);
+        sceneResources_.resolveView.emplace(rhiFactory_.createImageView(
+            *sceneResources_.resolveImage, sceneColorFormat,
+            vk::ImageAspectFlagBits::eColor));
+    }
+
+    sceneResources_.colorFormat = sceneColorFormat;
+    sceneResources_.depthFormat = depthFormat;
+    sceneResources_.samples = samples;
+}
+
+void Renderer::releaseSceneTarget() {
+    sceneResources_.clear();
+}
+
 void Renderer::cleanup() {
     rct_.device.waitIdle();
+    for (const rhi::DescriptorSetId id : tonemapSetIds_) {
+        if (descriptorSets_.alive(id)) {
+            descriptorSets_.release(id);
+        }
+    }
+    tonemapSetIds_.clear();
+    tonemapSetHandles_.clear();
+    releaseSceneTarget();
     swapchain_->cleanupSwapChain();
     cleaned_ = true;
     // FrameResources members release their own Vulkan handles via RAII after
@@ -534,31 +707,42 @@ std::optional<Renderer::FrameContext> Renderer::beginFrame(const FrameInput& inp
     rct_.device.resetFences(*frames_->inFlightFence(frameCursor_));
     frames_->commandBuffer(frameCursor_).reset();
 
-    const RenderTarget target{
-        .presentImage = swapchain_->Image_.images[imageIndex],
-        .presentView  = *swapchain_->Image_.views[imageIndex],
-        .msaaImage    = swapchain_->getcolorImage(),
-        .msaaView     = *swapchain_->getColorImageView(),
-        .depthImage   = swapchain_->getDepthImage(),
-        .depthView    = *swapchain_->getDepthImageView(),
-        .extent       = swapchain_->getExtent(),
-        .colorFormat  = swapchain_->getSurfaceFormat().format,
-        .depthFormat  = swapchain_->depthFormat(),
-        .samples      = swapchainSettings_.msaaSamples,
+    const vk::Extent2D extent = swapchain_->getExtent();
+    const SceneTarget sceneTarget{
+        .colorImage  = sceneResources_.colorImage->getHandle(),
+        .colorView   = *sceneResources_.colorView,
+        .resolveImage = sceneResources_.resolveImage
+                            ? vk::Image{sceneResources_.resolveImage->getHandle()}
+                            : vk::Image{},
+        .resolveView = sceneResources_.resolveView
+                           ? *sceneResources_.resolveView
+                           : vk::ImageView{},
+        .depthImage  = sceneResources_.depthImage->getHandle(),
+        .depthView   = *sceneResources_.depthView,
+        .extent      = extent,
+        .colorFormat = sceneResources_.colorFormat,
+        .depthFormat = sceneResources_.depthFormat,
+        .samples     = sceneResources_.samples,
+    };
+    const PresentTarget presentTarget{
+        .image  = swapchain_->Image_.images[imageIndex],
+        .view   = *swapchain_->Image_.views[imageIndex],
+        .extent = extent,
+        .format = swapchain_->getSurfaceFormat().format,
     };
 
-    return FrameContext{imageIndex, frameCursor_, target};
+    return FrameContext{imageIndex, frameCursor_, sceneTarget, presentTarget};
 }
 
 void Renderer::record(FrameContext& ctx, std::span<const RenderItem> items) {
-    ensureRasterPipelines(ctx.target);
+    ensureRasterPipelines(ctx.scene);
 
     vk::raii::CommandBuffer& cmd = frames_->commandBuffer(ctx.frameIndex);
     const vk::DescriptorSet frameSet =
         frames_->descriptorSetHandles()[ctx.frameIndex];
-    const PassContext passCtx{cmd, ctx.target, frameSet};
+    const PassContext passCtx{cmd, ctx.scene, ctx.present, frameSet};
 
-    recorder_->begin(cmd, ctx.target);
+    recorder_->begin(cmd, ctx.scene, ctx.present);
 
     if (computePipeline_) {
         computeResources_->recordBarrier(cmd);
@@ -593,7 +777,7 @@ void Renderer::record(FrameContext& ctx, std::span<const RenderItem> items) {
                 ++end;
             }
             rasterOpaqueBuckets_.emplace_back(RasterBucket{
-                rasterPipelineFor(key, blend, ctx.target),
+                rasterPipelineFor(key, blend, ctx.scene),
                 range.subspan(begin, end - begin), {}});
             begin = end;
         }
@@ -609,7 +793,7 @@ void Renderer::record(FrameContext& ctx, std::span<const RenderItem> items) {
             }
 
             rasterBlendBuckets_.emplace_back(RasterBucket{
-                rasterPipelineFor(key, /*blend=*/true, ctx.target),
+                rasterPipelineFor(key, /*blend=*/true, ctx.scene),
                 {},
                 range.subspan(begin, end - begin)     // blendItems
             });
@@ -648,7 +832,7 @@ void Renderer::record(FrameContext& ctx, std::span<const RenderItem> items) {
             });
         addBlendBuckets(std::span<const RenderItem* const>{blendDrawItems_});
     }
-    const GraphicsPipeline* particlePipeline = particlePipelineFor(ctx.target);
+    const GraphicsPipeline* particlePipeline = particlePipelineFor(ctx.scene);
     const ParticleDraw particles =
         particlePipeline
             ? ParticleDraw{particlePipeline,
@@ -659,7 +843,7 @@ void Renderer::record(FrameContext& ctx, std::span<const RenderItem> items) {
     input.opaqueBuckets = std::span<const RasterBucket>{rasterOpaqueBuckets_};
     input.blendBuckets  = std::span<const RasterBucket>{rasterBlendBuckets_};
     if (frameInput_.skybox && frameInput_.skybox->valid()) {
-        if (const GraphicsPipeline* skyboxPipeline = skyboxPipelineFor(ctx.target)) {
+        if (const GraphicsPipeline* skyboxPipeline = skyboxPipelineFor(ctx.scene)) {
             input.skybox = SkyboxDraw{skyboxPipeline, frameInput_.skybox->cubeMesh};
         }
     }
@@ -667,7 +851,20 @@ void Renderer::record(FrameContext& ctx, std::span<const RenderItem> items) {
     RasterPass rasterPass{input};
     rasterPass.record(passCtx);
 
-    recorder_->end(cmd, ctx.target);
+    recorder_->prepareSceneForSampling(cmd, ctx.scene);
+    writeTonemapSet(ctx.frameIndex, ctx.scene);
+    if (const GraphicsPipeline* tonemapPipeline =
+            tonemapPipelineFor(ctx.present.format)) {
+        TonemapPassInput tonemapInput{
+            .pipeline = tonemapPipeline,
+            .hdrSet = tonemapSetHandles_[ctx.frameIndex],
+            .exposure = settings_.exposure,
+        };
+        TonemapPass tonemapPass{tonemapInput};
+        tonemapPass.record(passCtx);
+    }
+
+    recorder_->end(cmd, ctx.present);
 }
 // Pacing contract for one frame:
 //   - paceBeforeSubmit() owns the *average* cadence. It spaces submissions by
@@ -773,7 +970,9 @@ void Renderer::endFrame(const FrameContext& ctx) {
 void Renderer::recreateAfterResize() {
     rct_.device.waitIdle();
     frameCursor_   = 0;
+    releaseSceneTarget();
     swapchain_->recreateSwapChain(surface_, window_);
+    createSceneTarget();
     // Surface support is a property of the surface, not of the swapchain, but
     // recreateSwapChain re-queried it against the current window system state.
     presentController.setSurfaceSupport(toSurfaceSupport(swapchain_->timingCapabilities()));
@@ -793,6 +992,7 @@ void Renderer::fillUniformBuffer(uint32_t frame) {
 
     ubo.camPos = glm::vec4(camera.position(), 1.0f);
     ubo.light  = settings_.lighting;
+    ubo.feaureMask = frameInput_.renderFeature;
 
     std::memcpy(frames_->uniformBuffer(frame).mappedData(), &ubo, sizeof(ubo));
 }
@@ -822,6 +1022,20 @@ void Renderer::writeFrameSet(uint32_t frame) {
              .setDescriptorType(vk::DescriptorType::eSampler)
              .setImageInfo(samplerInfo);
     rct_.device.updateDescriptorSets(writes, {});
+}
+
+void Renderer::SceneResources::clear() noexcept {
+    colorView.reset();
+    resolveView.reset();
+    depthView.reset();
+    
+    colorImage.reset();
+    resolveImage.reset();
+    depthImage.reset();
+
+    colorFormat = vk::Format::eUndefined;
+    depthFormat = vk::Format::eUndefined;
+    samples = vk::SampleCountFlagBits::e1;
 }
 
 }  // namespace render
