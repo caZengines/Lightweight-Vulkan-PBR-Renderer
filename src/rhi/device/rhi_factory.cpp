@@ -60,14 +60,15 @@ void RhiFactory::imageBarrier(vk::raii::CommandBuffer& cmd,
                               vk::AccessFlags2 dstAccess,
                               vk::PipelineStageFlags2 srcStage,
                               vk::PipelineStageFlags2 dstStage,
-                              vk::ImageAspectFlags aspect) const {
+                              vk::ImageAspectFlags aspect,
+                              uint32_t layerCount) const {
     vk::ImageMemoryBarrier2 barrier{};
     vk::ImageSubresourceRange range{};
     range.setAspectMask(aspect)
          .setBaseMipLevel(0)
          .setLevelCount(1)
          .setBaseArrayLayer(0)
-         .setLayerCount(1);
+         .setLayerCount(layerCount);
     barrier.setSrcStageMask(srcStage)
            .setSrcAccessMask(srcAccess)
            .setDstStageMask(dstStage)
@@ -140,7 +141,8 @@ void RhiFactory::transitionImageLayout(vk::raii::CommandBuffer& cmd,
         barrier.srcAccessMask = vk::AccessFlagBits::eTransferWrite;
         barrier.dstAccessMask = vk::AccessFlagBits::eShaderRead;
         sourceStage      = vk::PipelineStageFlagBits::eTransfer;
-        destinationStage = vk::PipelineStageFlagBits::eFragmentShader;
+        destinationStage = vk::PipelineStageFlagBits::eFragmentShader |
+                           vk::PipelineStageFlagBits::eComputeShader;
     } else {
         throw std::invalid_argument("unsupported layout transition!");
     }

@@ -78,7 +78,7 @@ private:
 
     [[nodiscard]] const Module& entry(std::string_view spirvPath) const;
 
-    RenderContext& rct_;
+    vk::raii::Device& device_;
 
     mutable std::unordered_map<std::string, Module> entries_;
 };

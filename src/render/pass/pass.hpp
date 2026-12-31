@@ -18,7 +18,6 @@ struct PassContext {
 };
 
 // One recorded pass; derived passes borrow per-frame state and own no GPU resources.
-// Raster work lives in RasterPass, dispatch work in ComputePass.
 class Pass {
 public:
     virtual ~Pass() = default;

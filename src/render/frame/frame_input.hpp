@@ -1,6 +1,8 @@
 #pragma once
 
 #include "render/frame/skybox_view.hpp"
+#include "render/frame/gpu_light.hpp"
+#include <span>
 #include <cstdint>
 #include <vulkan/vulkan.hpp>
 #include <optional>
@@ -20,6 +22,7 @@ struct EnvironmentView {
 };
 
 struct FrameInput {
+    std::span<const GpuLight> lights{}; // Borrowed during beginFrame().
     EnvironmentView environment{};
     std::optional<SkyboxView> skybox{nullptr};   // nullopt = This frame does not draw the sky
     uint32_t        renderFeature{0};

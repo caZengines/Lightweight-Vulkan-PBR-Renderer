@@ -2,6 +2,9 @@
 
 #include "render/frame/frame_uniforms.hpp"
 #include "rhi/command/command_pool.hpp"
+#include <algorithm>
+#include <cstring>
+#include <stdexcept>
 
 namespace render {
 
@@ -23,7 +26,7 @@ void FrameResources::init(vk::raii::Device& device,
                           uint32_t imageCount) {
     device_          = &device;
     descriptorSets_  = &descriptorSets;
-    createUniformBuffers(alloc);
+    createFrameBuffers(alloc);
     createPerFrameSets(descriptorSets, set0Layout, set0Bindings);
     createCommandBuffers(graphicsPool);
     createSyncObjects(imageCount);
@@ -41,7 +44,7 @@ void FrameResources::recreateSync(uint32_t newImageCount) {
     createSyncObjects(newImageCount);
 }
 
-void FrameResources::createUniformBuffers(VmaAllocator alloc) {
+void FrameResources::createFrameBuffers(VmaAllocator alloc) {
     const vk::DeviceSize bufferSize = sizeof(UniformBufferObject);
     vk::BufferCreateInfo bufferCI{};
     bufferCI.setSize(bufferSize)
@@ -49,6 +52,7 @@ void FrameResources::createUniformBuffers(VmaAllocator alloc) {
            .setSharingMode(vk::SharingMode::eExclusive);
     VmaAllocationCreateInfo allocCI{};
     allocCI.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+    allocCI.requiredFlags = VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     allocCI.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
                     VMA_ALLOCATION_CREATE_MAPPED_BIT;
 
@@ -57,6 +61,23 @@ void FrameResources::createUniformBuffers(VmaAllocator alloc) {
     for (uint32_t i = 0; i < kMaxFramesInFlight; ++i) {
         uniformBuffers_.emplace_back(alloc, static_cast<const VkBufferCreateInfo&>(bufferCI), allocCI);
     }
+
+    bufferCI.setSize(kMaxLights * sizeof(GpuLight))
+            .setUsage(vk::BufferUsageFlagBits::eStorageBuffer);
+    for (auto& slot : lightSlots_) {
+        slot.buffer = rhi::VmaBuffer(alloc, static_cast<const VkBufferCreateInfo&>(bufferCI), allocCI);
+        slot.uploaded.clear();
+        slot.uploaded.reserve(kMaxLights);
+    }
+}
+
+void FrameResources::updateLights(uint32_t frame, std::span<const GpuLight> lights) {
+    if (lights.size() > kMaxLights) throw std::length_error("Light SSBO capacity exceeded");
+    auto& slot = lightSlots_[frame];
+    // Compare against CPU memory to avoid reads from write-combined mapped memory.
+    if (lights.empty() || std::ranges::equal(slot.uploaded, lights)) return;
+    std::memcpy(slot.buffer.mappedData(), lights.data(), lights.size_bytes());
+    slot.uploaded.assign(lights.begin(), lights.end());
 }
 
 void FrameResources::createCommandBuffers(rhi::CommandPool& graphicsPool) {
@@ -97,8 +118,16 @@ void FrameResources::createPerFrameSets(rhi::DescriptorSetAllocator& descriptorS
     perFrameSetIds_.reserve(allocated.size());
     perFrameSetHandles_.reserve(allocated.size());
     for (const auto& entry : allocated) {
+        const auto& slot = lightSlots_[perFrameSetIds_.size()];
         perFrameSetIds_.emplace_back(entry.id);
         perFrameSetHandles_.emplace_back(entry.set);
+
+        // Binding 3 stays fixed for the lifetime of this slot, even with zero lights.
+        const vk::DescriptorBufferInfo info{slot.buffer.getHandle(), 0, kMaxLights * sizeof(GpuLight)};
+        vk::WriteDescriptorSet write{};
+        write.setDstSet(entry.set).setDstBinding(3)
+             .setDescriptorType(vk::DescriptorType::eStorageBuffer).setBufferInfo(info);
+        device_->updateDescriptorSets(write, {});
     }
 }
 

@@ -26,31 +26,34 @@ void CommandRecorder::begin(vk::raii::CommandBuffer& cmd,
                           vk::PipelineStageFlagBits2::eColorAttachmentOutput,
                           vk::ImageAspectFlagBits::eColor);
 
+    // Shared attachments outlive the frame slot. Discarding their contents
+    // still requires ordering the layout transition after prior stores.
+    // Tonemapping reads the single-sample image before its next reuse.
+    const vk::PipelineStageFlags2 colorOutput = vk::PipelineStageFlagBits2::eColorAttachmentOutput;
+    const auto sampledStages = colorOutput | vk::PipelineStageFlagBits2::eFragmentShader;
+    const bool multisampled = scene.samples != vk::SampleCountFlagBits::e1;
     factory_.imageBarrier(cmd, scene.colorImage,
                           vk::ImageLayout::eUndefined,
                           vk::ImageLayout::eColorAttachmentOptimal,
-                          {},
                           vk::AccessFlagBits2::eColorAttachmentWrite,
-                          vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-                          vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+                          vk::AccessFlagBits2::eColorAttachmentWrite,
+                          multisampled ? colorOutput : sampledStages,
+                          colorOutput,
                           vk::ImageAspectFlagBits::eColor);
-    if(scene.resolveImage &&
-        scene.resolveImage != scene.colorImage &&
-        scene.samples != vk::SampleCountFlagBits::e1) {
-            factory_.imageBarrier(cmd, scene.resolveImage,
-                                  vk::ImageLayout::eUndefined,
-                                  vk::ImageLayout::eColorAttachmentOptimal,
-                                  {},
-                                  vk::AccessFlagBits2::eColorAttachmentWrite,
-                                  vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-                                  vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-                                  vk::ImageAspectFlagBits::eColor);
+    if (multisampled) {
+        factory_.imageBarrier(cmd, scene.resolveImage,
+                              vk::ImageLayout::eUndefined,
+                              vk::ImageLayout::eColorAttachmentOptimal,
+                              vk::AccessFlagBits2::eColorAttachmentWrite,
+                              vk::AccessFlagBits2::eColorAttachmentWrite,
+                              sampledStages, colorOutput,
+                              vk::ImageAspectFlagBits::eColor);
     }
 
     factory_.imageBarrier(cmd, scene.depthImage,
                           vk::ImageLayout::eUndefined,
                           vk::ImageLayout::eDepthAttachmentOptimal,
-                          {},
+                          vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
                           vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
                           vk::PipelineStageFlagBits2::eEarlyFragmentTests |
                               vk::PipelineStageFlagBits2::eLateFragmentTests,

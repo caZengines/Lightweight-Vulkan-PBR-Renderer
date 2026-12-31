@@ -1,5 +1,4 @@
 #include "render/renderer.hpp"
-#include "material/material_pipeline_key.hpp"
 #include "platform/log.hpp"
 #include "platform/cpu.h"
 #include "resource/gpu/texturegpu.hpp"
@@ -40,10 +39,6 @@
 #include "render/pass/raster_pass.hpp"
 #include "render/post_process/post_process_pipeline_spec.hpp"
 #include "render/post_process/tonemap_pass.hpp"
-#include "render/compute/compute_pass.hpp"
-#include "render/compute/compute_resources.hpp"
-#include "render/compute/compute_pipeline_library.hpp"
-#include "render/compute/compute_pipeline_spec.hpp"
 #include "render/pipeline/graphics_pipeline_library.hpp"
 #include "render/pipeline/graphics_pipeline.hpp"
 #include "render/pipeline/graphics_pipeline_spec.hpp"
@@ -257,7 +252,6 @@ Renderer::Renderer(Dependencies deps)
       alloc_(deps.alloc),
       cameras_(deps.cameras),
       graphicsPool_(deps.graphicsPool),
-      queue_(deps.queue),
       rhiFactory_(deps.factory),
       settings_(deps.settings),
       programs_(std::move(deps.programs)),
@@ -305,7 +299,6 @@ Renderer::~Renderer() {
 
 void Renderer::createPipelines() {
     const std::string_view materialPath = programs_.material.path;
-    const std::string_view computePath = programs_.compute.path;
 
     std::vector<PushConstantRangeSpec> graphicsPushConstants;
     if (const auto& pc = shaders_.pushConstant(materialPath)) {
@@ -313,47 +306,15 @@ void Renderer::createPipelines() {
             PushConstantRangeSpec{pc->stageFlags, pc->offset, pc->size});
     }
 
-    std::vector<PushConstantRangeSpec> computePushConstants;
-    if (programs_.hasCompute()) {
-        if (mainLayouts_->bySetIndex.size() <= 2 || mainLayouts_->bindingTables.size() <= 2) {
-            throw std::runtime_error(
-                "compute program requires descriptor set 2 in the main layout");
-        }
-        if (const auto& pc = shaders_.pushConstant(computePath)) {
-            computePushConstants.emplace_back(
-                PushConstantRangeSpec{pc->stageFlags, pc->offset, pc->size});
-        }
-        computeResources_ = std::make_unique<ComputeResources>();
-        computeResources_->init(rct_.device, 
-                                descriptorSets_, 
-                                queue_, 
-                                mainLayouts_->bySetIndex[2], 
-                                mainLayouts_->bindingTables[2], 
-                                kMaxFramesInFlight);
-    }
-
     graphicsLayout_ = &pipelineLayouts_->getFor(mainLayouts_->bySetIndex,
                                                 graphicsPushConstants);
 
     graphicsPipelines_ = std::make_unique<GraphicsPipelineLibrary>(rct_.device, shaders_);
-    computePipelines_  = std::make_unique<ComputePipelineLibrary>(rct_.device, shaders_);
 
     // The skybox shader declares only the global Set 0, so it gets a Set-0-only
     // pipeline layout.
     if (skyboxLayouts_) {
         skyboxLayout_ = &pipelineLayouts_->getFor(skyboxLayouts_->bySetIndex);
-    }
-
-    if (programs_.hasCompute()) {
-        const PipelineLayout& computeLayout =
-            pipelineLayouts_->getFor(mainLayouts_->bySetIndex, computePushConstants);
-        ComputePipelineSpec computeSpec{};
-        computeSpec.entryPoint = programs_.compute.entry;
-        computePipeline_ = &computePipelines_->get(
-            computeLayout, computePath, computeSpec);
-        platform::LogLocator::get().write(
-            platform::LogLevel::Info,
-            "[renderer] compute pipeline created: " + std::string(computePath));
     }
 
     {
@@ -427,10 +388,7 @@ void Renderer::ensureRasterPipelines(const SceneTarget& target) {
         return;
     }
     for (auto& row : rasterVariants_.pipelines) row.fill(nullptr);
-    // Skybox and particle pipelines also depend on the target formats/sample
-    // count; rebuild them lazily against the new target.
-    skyboxPipeline_   = nullptr;
-    particlePipeline_ = nullptr;
+    skyboxPipeline_ = nullptr;
     rasterVariants_.colorFormat = target.colorFormat;
     rasterVariants_.depthFormat = target.depthFormat;
     rasterVariants_.samples     = target.samples;
@@ -462,27 +420,6 @@ const GraphicsPipeline* Renderer::skyboxPipelineFor(const SceneTarget& target) {
 
     skyboxPipeline_ = &graphicsPipelines_->get(*skyboxLayout_, programs_.skybox.path, spec);
     return skyboxPipeline_;
-}
-
-const GraphicsPipeline* Renderer::particlePipelineFor(const SceneTarget& target) {
-    if (particlePipeline_) return particlePipeline_;
-    if (!computePipeline_ || programs_.particles.path.empty()) return nullptr;
-
-    GraphicsPipelineSpec spec{};
-    spec.colorFormat = target.colorFormat;
-    spec.depthFormat = target.depthFormat;
-    spec.msaaSamples = target.samples;
-    spec.topology = vk::PrimitiveTopology::eTriangleList;
-    spec.cullMode = vk::CullModeFlagBits::eFront;
-    spec.depthTest = true;
-    spec.depthWrite = false;
-    spec.blendEnable = false;
-    spec.vertEntry = programs_.particles.vertexEntry;
-    spec.fragEntry = programs_.particles.fragmentEntry;
-    spec.vertexLayout = {};
-
-    particlePipeline_ = &graphicsPipelines_->get(*graphicsLayout_, programs_.particles.path, spec);
-    return particlePipeline_;
 }
 
 const GraphicsPipeline* Renderer::rasterPipelineFor(
@@ -700,7 +637,9 @@ std::optional<Renderer::FrameContext> Renderer::beginFrame(const FrameInput& inp
     }
 
     frameInput_ = input;
+    frames_->updateLights(frameCursor_, input.lights);
     fillUniformBuffer(frameCursor_);
+    frameInput_.lights = {};
     writeFrameSet(frameCursor_);
 
     // Only reset the fence when we are actually submitting work.
@@ -743,22 +682,6 @@ void Renderer::record(FrameContext& ctx, std::span<const RenderItem> items) {
     const PassContext passCtx{cmd, ctx.scene, ctx.present, frameSet};
 
     recorder_->begin(cmd, ctx.scene, ctx.present);
-
-    if (computePipeline_) {
-        computeResources_->recordBarrier(cmd);
-        ComputePass computePass{*computePipeline_,
-                                ComputeBindings{2, computeResources_->currentSet(ctx.frameIndex)},
-                                computeResources_->dispatchSize()};
-        computePass.record(passCtx);
-        computeResources_->advance();
-
-        rhiFactory_.bufferBarrier(cmd, 
-                                  computeResources_->currentReadBuffer(), 
-                                  vk::AccessFlagBits2::eShaderWrite, 
-                                  vk::AccessFlagBits2::eShaderRead, 
-                                  vk::PipelineStageFlagBits2::eComputeShader, 
-                                  vk::PipelineStageFlagBits2::eVertexShader | vk::PipelineStageFlagBits2::eFragmentShader);
-    }
 
     // The scene emits opaque items first (one per object, possibly several
     // instances) and blend items last (one per instance). Opaque items keep
@@ -832,13 +755,6 @@ void Renderer::record(FrameContext& ctx, std::span<const RenderItem> items) {
             });
         addBlendBuckets(std::span<const RenderItem* const>{blendDrawItems_});
     }
-    const GraphicsPipeline* particlePipeline = particlePipelineFor(ctx.scene);
-    const ParticleDraw particles =
-        particlePipeline
-            ? ParticleDraw{particlePipeline,
-                        computeResources_->currentSet(ctx.frameIndex),
-                        computeResources_->particleCount()}
-            : ParticleDraw{};
     RasterPassInput input{};
     input.opaqueBuckets = std::span<const RasterBucket>{rasterOpaqueBuckets_};
     input.blendBuckets  = std::span<const RasterBucket>{rasterBlendBuckets_};
@@ -847,7 +763,6 @@ void Renderer::record(FrameContext& ctx, std::span<const RenderItem> items) {
             input.skybox = SkyboxDraw{skyboxPipeline, frameInput_.skybox->cubeMesh};
         }
     }
-    input.particles = particles;
     RasterPass rasterPass{input};
     rasterPass.record(passCtx);
 
@@ -991,8 +906,8 @@ void Renderer::fillUniformBuffer(uint32_t frame) {
     ubo.proj[1][1] *= -1;
 
     ubo.camPos = glm::vec4(camera.position(), 1.0f);
-    ubo.light  = settings_.lighting;
-    ubo.feaureMask = frameInput_.renderFeature;
+    ubo.featureMask = frameInput_.renderFeature;
+    ubo.lightCount = static_cast<uint32_t>(frameInput_.lights.size());
 
     std::memcpy(frames_->uniformBuffer(frame).mappedData(), &ubo, sizeof(ubo));
 }

@@ -70,7 +70,7 @@ class DescriptorSetLayoutLibrary final {
         };
         using LayoutFingerprint = std::vector<BindingFingerprint>; // sorted by binding number
 
-        RenderContext&                  rct_;
+        vk::raii::Device& device_;
         const resource::ShaderLibrary&  library_;
 
         vk::raii::DescriptorSetLayout               emptyLayout_     = nullptr;

@@ -32,7 +32,7 @@ public:
 
 private:
     struct CameraEntry { scene::Camera camera; std::string name; };
-    std::vector<CameraEntry> cameras_{CameraEntry(Camera(), "Camera_0")};
+    std::vector<CameraEntry> cameras_{CameraEntry(Camera(glm::radians(-42.67f), glm::radians(68.72f), 7.4424f), "Camera_0")};
     uint32_t nextIndex_ = 1;
     uint32_t active_ = 0;
 };

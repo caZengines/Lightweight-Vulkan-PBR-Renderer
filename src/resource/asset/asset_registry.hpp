@@ -35,6 +35,9 @@ class AssetRegistry {
         // the same file can exist in different forms side by side.
         AssetHandle loadImage(const std::string& path, const TextureDesc& desc);
 
+        // Convert once on a cache miss. Only the finished cube is retained.
+        AssetHandle loadHdrCubemap(const std::string& path, const PanoramaConverter& convert);
+
         // Get-or-load a cubemap from six face files in order
         // (+X, -X, +Y, -Y, +Z, -Z). The cached texture is forced to six
         // cube-compatible layers; the faces must be identical squares.

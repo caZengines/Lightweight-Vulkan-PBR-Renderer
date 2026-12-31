@@ -1,6 +1,7 @@
 #include "app/app.hpp"
 
 #include "app/action_context.hpp"
+#include "render/compute/panorama.hpp"
 #include "app/game_loop.hpp"
 #include "platform/window.hpp"
 #include "platform/input.hpp"
@@ -21,18 +22,20 @@
 #include "render/descriptor/descriptor_budget.hpp"
 #include "render/descriptor/descriptor_set_layout_library.hpp"
 #include "render/frame/frame_resources.hpp"   // kMaxFramesInFlight
-#include "resource/asset/resource_registry.hpp"
-#include "resource/gpu/shader_library.hpp"
 #include "render/material/material.hpp"
 #include "render/renderer.hpp"
 #include "render/shader_layouts.hpp"
 #include "render/shader_programs.hpp"
+#include "scene/skybox.hpp"
 
 #include "vulkan/vulkan.hpp"
 
+#include <algorithm>
+#include <array>
 #include <memory>
 #include <span>
 #include <stdexcept>
+#include <string>
 
 namespace {
 
@@ -78,6 +81,7 @@ App::~App() {
     // Stop rendering and wait for the device before the scene releases its GPU
     // buffers: command buffers submitted by the last frame may still reference
     // them, so destroying the scene first is a validation error even though the
+
     // renderer is about to be destroyed.
     if (renderer_) {
         platform::LogLocator::get().write(platform::LogLevel::Info, "[App] renderer start clean");
@@ -154,10 +158,6 @@ void App::initRhi() {
     graphicsCommandPool_ = std::make_unique<rhi::CommandPool>(
         vulkanDevice_.device, vulkanDevice_.graphicsQueueIndex,
         std::move(vulkanDevice_.graphicsQueue), vk::CommandPoolCreateFlagBits::eResetCommandBuffer
-    );
-    computeCommandPool_  = std::make_unique<rhi::CommandPool>(
-            vulkanDevice_.device, vulkanDevice_.graphicsQueueIndex,
-            std::move(vulkanDevice_.computeQueue), vk::CommandPoolCreateFlagBits::eResetCommandBuffer
     );
 
     // Transient pool = one-shot uploads (UploadQueue). It must live on the
@@ -254,8 +254,32 @@ void App::initContent() {
                      materialRegistry_, vmaContext_->getAllocator());
 }
 
+void App::initEnvironment() {
+    scene::Skybox skybox{};
+    if (!config_.hdrEnvironmentPath.empty()) {
+        skybox.environment = assetRegistry_->loadHdrCubemap(config_.hdrEnvironmentPath,
+            [this](const resource::TextureGPU& source, const rhi::VmaImage& cube, uint32_t side) {
+                auto context = vulkanDevice_.renderContext();
+                render::convertPanorama(context, *rhiFactory_, uploadQueue_->pool(),
+                                        *shaderLibrary_, *setLayoutLibrary_, config_.computeShaderPath,
+                                        source, cube, side);
+            });
+    } else {
+        std::array<std::string, 6> faces;
+        if (config_.skyboxPaths.size() != faces.size() ||
+            std::ranges::any_of(config_.skyboxPaths, [](const auto& path) { return path.empty(); })) {
+            return;
+        }
+        std::ranges::copy(config_.skyboxPaths, faces.begin());
+        resource::TextureDesc desc{};
+        desc.format = vk::Format::eR8G8B8A8Srgb;
+        skybox.environment = assetRegistry_->loadCubemap(faces, desc);
+    }
+    skybox.cubeMesh = assetRegistry_->loadMeshData("<skybox>#cube", scene_.skyboxCubeMeshData());
+    scene_.setSkybox(std::move(skybox));
+}
+
 void App::initRender() {
-    constexpr size_t kComputeSetCount = render::kMaxFramesInFlight;
     RenderContext rct = vulkanDevice_.renderContext();
 
     shaderLibrary_ = std::make_unique<resource::ShaderLibrary>(rct);
@@ -264,19 +288,15 @@ void App::initRender() {
     setLayoutLibrary_ = std::make_unique<render::DescriptorSetLayoutLibrary>(
         rct, *shaderLibrary_, render::globalSetBindings());
 
+    initEnvironment();
+
     render::ShaderPrograms programs{
         .material = {.path = config_.shaderPath},
-        .particles = {.path = config_.shaderPath,
-                      .vertexEntry = "particleVertMain",
-                      .fragmentEntry = "particleFragMain"},
         .skybox = {.path = config_.skyboxShaderPath,
                    .vertexEntry = "skyboxVertMain",
                    .fragmentEntry = "skyboxFragMain"},
         .tonemap = {.path = config_.tonemapShaderPath,
                     .fragmentEntry = "tonemapFragMain"},
-        // Particle compute stays disabled until its resources are re-enabled;
-        // assign config_.computeShaderPath here to bring the pipeline back.
-        .compute = {},
     };
     const render::ShaderLayouts shaderLayouts =
         render::resolveShaderLayouts(*setLayoutLibrary_, programs);
@@ -289,7 +309,6 @@ void App::initRender() {
     render::PoolBudgetBuilder budget;
     budget.add(layouts.bindingTables[0], render::kMaxFramesInFlight);
     budget.add(layouts.bindingTables[1], materialCount);
-    if(layouts.bindingTables.size() > 2) budget.add(layouts.bindingTables[2], kComputeSetCount * 2);
     if (shaderLayouts.tonemap) {
         if (shaderLayouts.tonemap->bindingTables.size() <= 3) {
             throw std::runtime_error("tonemap shader declares no set 3");
@@ -324,7 +343,6 @@ void App::initRender() {
         .descriptorSets   = *descriptorSetAllocator_,
         .shaders          = *shaderLibrary_,
         .graphicsPool     = *graphicsCommandPool_,
-        .queue            = *uploadQueue_,
         .cameras          = cameraManager_,
         .settings         = runtime_.settings(),
         .surface          = surface_->handle(),
@@ -344,6 +362,7 @@ render::FrameInput App::makeFrameInput() const {
     const auto& sky = scene_.skybox();
     const bool hasEnvironment = sky && sky->environment.valid();
     frameInput.renderFeature = s.renderFeature;
+    frameInput.lights = scene_.collectLights();
     frameInput.environment = render::EnvironmentView{
         .texture = hasEnvironment
             ? &resourceRegistry_->texture(sky->environment)

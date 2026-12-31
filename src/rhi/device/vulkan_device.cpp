@@ -118,10 +118,11 @@ bool VulkanDevice::isDeviceSuitable(vk::raii::PhysicalDevice const &physicalDevi
     // Check if the physicalDevice supports the Vulkan 1.3 API version
     bool supportsVulkan1_3 = physicalDevice.getProperties().apiVersion >= vk::ApiVersion13;
 
-    // Check if any of the queue families support graphics operations
+    // One-shot uploads and panorama conversion share the graphics queue.
     auto queueFamilies = physicalDevice.getQueueFamilyProperties();
     bool supportsGraphics = std::ranges::any_of(queueFamilies, [](auto const &qfp)
-                                                    { return !!(qfp.queueFlags & vk::QueueFlagBits::eGraphics); });
+                                                    { return (qfp.queueFlags & vk::QueueFlagBits::eGraphics) &&
+                                                             (qfp.queueFlags & vk::QueueFlagBits::eCompute); });
 
     // Check if all required physicalDevice extensions are available
     auto availableDeviceExtensions = physicalDevice.enumerateDeviceExtensionProperties();
@@ -148,7 +149,7 @@ void VulkanDevice::createLogicalDevice(){
         auto graphicIndex = static_cast<uint32_t>(std::distance(queueFamilyProperties.begin(), graphicsQueueFamilyProperty));
         graphicsQueueIndex = graphicIndex;
     }
-    if(graphicsQueueIndex == ~0) throw std::runtime_error("Could not find a queue for graphics and present -> terminating");
+    if(graphicsQueueIndex == ~0) throw std::runtime_error("Could not find a graphics and compute queue");
     //find the index of the first queue family that supports transfer queue
     auto transferQueueFamilyProperty = std::ranges::find_if(queueFamilyProperties, [&](const auto& qfp){ 
                                                                 if(&qfp == &queueFamilyProperties[graphicsQueueIndex]) return false;
@@ -184,7 +185,6 @@ void VulkanDevice::createLogicalDevice(){
     deviceFeatures2.features.setFillModeNonSolid(vk::True);
     deviceFeatures2.features.setGeometryShader(vk::False);
     deviceFeatures2.features.setSamplerAnisotropy(vk::True);
-    deviceFeatures2.features.setLargePoints(vk::True); // just for test particle
 
     featureChain.get<vk::PhysicalDeviceVulkan13Features>().setDynamicRendering(vk::True);
     featureChain.get<vk::PhysicalDeviceVulkan13Features>().setSynchronization2(vk::True);
@@ -202,8 +202,6 @@ void VulkanDevice::createLogicalDevice(){
     device = vk::raii::Device(physicalDevice, deviceCreateInfo);
 
     graphicsQueue = vk::raii::Queue(device, graphicsQueueIndex, 0);
-
-    computeQueue  = vk::raii::Queue(device, graphicsQueueIndex, 0);
 
     transferQueue = vk::raii::Queue(device, transferQueueIndex, 0);
 }

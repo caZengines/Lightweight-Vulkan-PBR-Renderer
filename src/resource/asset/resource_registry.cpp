@@ -4,7 +4,10 @@
 #include "resource/gpu/texturegpu.hpp"
 #include "rhi/device/rhi_factory.hpp"
 
+#include <algorithm>
 #include <array>
+#include <glm/gtc/packing.hpp>
+#include <vector>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -93,6 +96,36 @@ uint32_t ResourceRegistry::createTextureGPU(const TextureUpload& upload,
 
 uint32_t ResourceRegistry::createTextureGPU(const ImageData& image,
                                             const TextureDesc& desc) {
+    auto gpu = buildTextureGPU(image, desc);
+    const uint32_t id = nextId_++;
+    textures_[id] = std::move(gpu);
+    return id;
+}
+
+std::unique_ptr<TextureGPU> ResourceRegistry::buildTextureGPU(const ImageData& image,
+                                                              const TextureDesc& desc) const {
+    const auto format = image.format();
+    const auto bpp = bytesPerPixel(format);
+    auto bytes = image.bytes();
+    if (bpp == 0 || image.empty() || !image.width() || !image.height() ||
+        bytes.size() / bpp != static_cast<uint64_t>(image.width()) * image.height() ||
+        bytes.size() % bpp != 0) {
+        throw std::invalid_argument("Texture upload: invalid RGBA dimensions or byte count");
+    }
+
+    std::vector<uint16_t> half;
+    if (format == PixelFormat::RGBA32F && desc.format == vk::Format::eR16G16B16A16Sfloat) {
+        const auto& pixels = image.pixels<float>();
+        half.reserve(pixels.size());
+        for (float value : pixels) {
+            // Keep HDR highlights finite in binary16.
+            half.push_back(glm::packHalf1x16(std::clamp(value, -65504.0f, 65504.0f)));
+        }
+        bytes = std::as_bytes(std::span{half});
+    } else if (desc.format != vk::Format(toVkFormat(format)) &&
+               !(format == PixelFormat::RGBA8 && desc.format == vk::Format::eR8G8B8A8Srgb)) {
+        throw std::invalid_argument("Texture upload: incompatible CPU and GPU formats");
+    }
     TextureDesc imageDesc = desc;
     imageDesc.imageType   = vk::ImageType::e2D;
     imageDesc.extent      = vk::Extent3D(image.width(), image.height(), 1);
@@ -101,9 +134,41 @@ uint32_t ResourceRegistry::createTextureGPU(const ImageData& image,
     const TextureUploadRegion region{
         0, 0, 0, 1, vk::Extent3D(image.width(), image.height(), 1), 0, 0};
     const TextureUpload upload{
-        std::as_bytes(std::span<const uint8_t>(image.pixels())),
+        bytes,
         std::span<const TextureUploadRegion>(&region, 1)};
-    return createTextureGPU(upload, imageDesc);
+    return buildTextureGPU(upload, imageDesc);
+}
+
+uint32_t ResourceRegistry::createEnvironment(const ImageData& panorama,
+                                              const PanoramaConverter& convert) {
+    if (!convert || panorama.format() != PixelFormat::RGBA32F || panorama.width() < 4 ||
+        panorama.width() != 2ull * panorama.height()) {
+        throw std::invalid_argument("Expected a 2:1 RGBA32F panorama and a cube converter");
+    }
+    constexpr auto format = vk::Format::eR16G16B16A16Sfloat;
+    constexpr auto features = vk::FormatFeatureFlagBits::eSampledImage |
+                              vk::FormatFeatureFlagBits::eSampledImageFilterLinear |
+                              vk::FormatFeatureFlagBits::eStorageImage;
+    if ((rhiFactory_.formatProperties(format).optimalTilingFeatures & features) != features) {
+        throw std::runtime_error("HDR cubemap requires RGBA16F storage and linear filtering");
+    }
+
+    TextureDesc desc{};
+    desc.format = format;
+    desc.generateMips = false;
+    desc.usages = vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferDst;
+    const auto source = buildTextureGPU(panorama, desc);
+
+    const uint32_t side = panorama.width() / 4;
+    desc.extent = vk::Extent3D(side, side, 1);
+    desc.arrayLayers = 6;
+    desc.flags = vk::ImageCreateFlagBits::eCubeCompatible;
+    desc.usages = vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eStorage;
+    auto cube = std::unique_ptr<TextureGPU>(new TextureGPU(allocator_, rhiFactory_, desc));
+    convert(*source, cube->vmaImage_, side);
+    const uint32_t id = nextId_++;
+    textures_[id] = std::move(cube);
+    return id;
 }
 
 std::unique_ptr<TextureGPU> ResourceRegistry::buildTextureGPU(const TextureUpload& upload,

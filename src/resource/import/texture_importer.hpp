@@ -10,13 +10,16 @@ namespace resource {
 class CubemapData;
 class ImageData;
 
-// stb_image-based CPU importer. Output is pure ImageData (RGBA8) — the GPU
+// stb_image-based CPU importer. Output is ImageData (RGBA8 or RGBA32F) — the GPU
 // image/view is created later by ResourceRegistry, so the importer never
 // touches Vulkan types.
 class TextureImporter {
     public:
         // Load an image file into RGBA8 CPU pixels. Throws on failure.
         static ImageData load(const std::string& path);
+
+        // Decode a Radiance panorama without LDR or gamma conversion.
+        static ImageData loadHDR(const std::string& path);
 
         // Decode an in-memory encoded image (PNG/JPEG/…) into RGBA8 CPU
         // pixels. Throws on failure.

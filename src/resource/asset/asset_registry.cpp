@@ -76,6 +76,24 @@ AssetHandle AssetRegistry::loadImage(const std::string& path, const TextureDesc&
     return AssetHandle(this, id);
 }
 
+AssetHandle AssetRegistry::loadHdrCubemap(const std::string& path, const PanoramaConverter& convert) {
+    const std::string key = "hdr-cube|" + path;
+    if (auto it = paths_.find(key); it != paths_.end()) {
+        retain(it->second);
+        return AssetHandle(this, it->second);
+    }
+    const auto image = TextureImporter::loadHDR(path);
+    const uint32_t id = registry_.createEnvironment(image, convert);
+    paths_[key] = id;
+    pathById_[id] = key;
+    refCounts_[id] = 1;
+    log::get().write(platform::LogLevel::Info,
+        "AssetRegistry: converted HDR panorama " + path + " (" +
+        std::to_string(image.width()) + "x" + std::to_string(image.height()) +
+        " -> RGBA16F cube, face size " + std::to_string(image.width() / 4) + ")");
+    return AssetHandle(this, id);
+}
+
 AssetHandle AssetRegistry::loadCubemap(const std::array<std::string, 6>& facePaths,
                                       const TextureDesc& desc) {
     TextureDesc cubeDesc = desc;
@@ -95,11 +113,11 @@ AssetHandle AssetRegistry::loadCubemap(const std::array<std::string, 6>& facePat
     CubemapData cubemap = TextureImporter::loadCubemap(facePaths);
     cubeDesc.extent = vk::Extent3D(cubemap.width(), cubemap.height(), 1);
 
-    std::vector<uint8_t> pixels = cubemap.flatten();
+    const auto pixels = cubemap.flatten();
     const TextureUploadRegion region{
         0, 0, 0, 6, vk::Extent3D(cubemap.width(), cubemap.height(), 1), 0, 0};
     const TextureUpload upload{
-        std::as_bytes(std::span<const uint8_t>(pixels)),
+        pixels,
         std::span<const TextureUploadRegion>(&region, 1)};
     const uint32_t id = registry_.createTextureGPU(upload, cubeDesc);
     paths_[key] = id;

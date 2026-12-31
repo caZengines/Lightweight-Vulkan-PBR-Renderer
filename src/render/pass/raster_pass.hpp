@@ -22,12 +22,6 @@ struct RasterBucket {
     std::span<const RenderItem* const> blendItems;
 };
 
-struct ParticleDraw {
-    const GraphicsPipeline* pipeline = nullptr;
-    vk::DescriptorSet       set      = nullptr;
-    uint32_t                vertexCount = 0;
-};
-
 struct SkyboxDraw {
     const GraphicsPipeline* pipeline = nullptr;
     const resource::MeshGPU* mesh = nullptr; 
@@ -37,7 +31,6 @@ struct RasterPassInput {
     std::optional<SkyboxDraw> skybox;
     std::span<const RasterBucket> opaqueBuckets;
     std::span<const RasterBucket> blendBuckets;
-    ParticleDraw particles;
 };
 
 // Dynamic-rendering graphics pass.

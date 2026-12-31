@@ -40,6 +40,8 @@ struct Config {
     uint32_t           msaaSamples            = 4;
 
     // --- runtime settings ---
+    // An empty path selects the six LDR faces below.
+    std::string hdrEnvironmentPath = "assets/environment/studio_small_08_2k.hdr";
     std::array<std::string, 6> skyboxFacePaths{
         "assets/skybox/right.jpg",   // +X
         "assets/skybox/left.jpg",    // -X
@@ -71,6 +73,9 @@ struct Config {
         computeShaderPath = platform::PlatformUtils::assetPath(computeShaderPath);
         skyboxShaderPath  = platform::PlatformUtils::assetPath(skyboxShaderPath);
         tonemapShaderPath = platform::PlatformUtils::assetPath(tonemapShaderPath);
+        if (!hdrEnvironmentPath.empty()) {
+            hdrEnvironmentPath = platform::PlatformUtils::assetPath(hdrEnvironmentPath);
+        }
         skyboxPaths       = platform::PlatformUtils::assetPath(std::span<const std::string>(skyboxFacePaths));
     }
 };

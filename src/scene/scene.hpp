@@ -8,6 +8,8 @@
 
 #include "render/frame/render_item.hpp"  // the layer contract; Vulkan-free by design
 #include "resource/data/mesh_data.hpp"
+#include "scene/light.hpp"
+#include "render/frame/gpu_light.hpp"
 #include "scene/scene_object.hpp"
 #include "scene/skybox.hpp"
 
@@ -21,6 +23,13 @@ public:
     Scene();
     ~Scene();
     void addObject(std::shared_ptr<SceneObject> object);
+
+    Light& addLight(Light light);    
+    bool   removeLight(uint32_t id);
+    Light* findLight(uint32_t id);
+    const Light* findLight(uint32_t id) const;
+    // The returned span is valid until the next collection.
+    [[nodiscard]] std::span<const render::GpuLight> collectLights() const;
 
     void setSkybox(std::optional<Skybox> skybox) { skybox_ = std::move(skybox); }
 
@@ -40,6 +49,8 @@ public:
     [[nodiscard]] std::span<const render::RenderItem> collectRenderItems() const;
 
     [[nodiscard]] const std::vector<std::shared_ptr<SceneObject>>& objects() const { return objects_; }
+    [[nodiscard]] const std::vector<Light>& lights() const noexcept { return lights_; }
+    [[nodiscard]] std::vector<Light>&       lights()       noexcept { return lights_; } 
 
     const resource::MeshData& skyboxCubeMeshData() const noexcept {
         return skyboxCubeMeshData_;
@@ -47,7 +58,11 @@ public:
     [[nodiscard]] const std::optional<Skybox>& skybox() const noexcept { return skybox_; }
 
 private:
+    uint32_t sceneLightId = 1;
     std::vector<std::shared_ptr<SceneObject>> objects_{};
+    std::vector<Light>                        lights_{};
+    mutable std::vector<render::GpuLight>      packedLights_;
+    mutable bool lightLimitExceeded_ = false;
     resource::MeshData                        skyboxCubeMeshData_{};
     std::optional<Skybox>                     skybox_{std::nullopt};
 

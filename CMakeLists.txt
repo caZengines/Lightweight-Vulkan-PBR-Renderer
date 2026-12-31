@@ -26,6 +26,9 @@ find_package(KTX REQUIRED)
 find_package(glm OPTIONAL)
 find_program(SLANGC_COMPILER slangc REQUIRED)
 
+# ==== link third-party ====
+set(IMGUI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third-party/imgui")
+
 file(GLOB_RECURSE SRC_LIST 
     "${PROJECT_SOURCE_DIR}/src/*.cpp"
     "${PROJECT_SOURCE_DIR}/src/*.cc"
@@ -51,13 +54,15 @@ function(add_slang_shaders TARGET SOURCE OUT)
 
     get_filename_component(SOURCE_ABS "${SOURCE}" ABSOLUTE)
     get_filename_component(OUT_ABS "${OUT}" ABSOLUTE)
+    set(DEPFILE "${CMAKE_CURRENT_BINARY_DIR}/${TARGET}.d")
 
     add_custom_command(OUTPUT ${OUT_ABS}
         COMMAND ${SLANGC_COMPILER} -std 2026 ${SOURCE_ABS} -target spirv -profile spirv_1_4
                 -emit-spirv-directly -fvk-use-entrypoint-name
                 -I ${CMAKE_CURRENT_SOURCE_DIR}/shaders/modules
-                -o ${OUT_ABS}
-        DEPENDS ${SOURCE} ${ARGN}
+                -depfile "${DEPFILE}" -o ${OUT_ABS}
+        DEPENDS ${SOURCE_ABS} ${SLANGC_COMPILER}
+        DEPFILE "${DEPFILE}"
         COMMENT "Compiling Slang shader ${SOURCE}"
         VERBATIM)
     add_custom_target(${TARGET} ALL DEPENDS ${OUT_ABS})
@@ -68,8 +73,7 @@ endfunction()
 add_slang_shaders(CompileRasterShaders  shaders/raster/shader.slang    shaders/raster/slang.spv)
 add_slang_shaders(CompileSkyboxShaders  shaders/scene/skybox.slang     shaders/scene/skybox.spv)
 add_slang_shaders(CompileComputeShaders shaders/compute/compute.slang  shaders/compute/compute.spv)
-add_slang_shaders(CompileTonemapShaders shaders/post_process/tonemap.slang shaders/post_process/tonemap.spv
-    shaders/post_process/fullscreen_triangle.slang)
+add_slang_shaders(CompileTonemapShaders shaders/post_process/tonemap.slang shaders/post_process/tonemap.spv)
 
 target_compile_definitions(main 
     PUBLIC SPIRV_REFLECT_USE_SYSTEM_SPIRV_H
@@ -99,6 +103,8 @@ target_include_directories(
     ${Vulkan_INCLUDE_DIRS}
     ${GLFW3_INCLUDE_DIRS}
     ${GLM_INCLUDE_DIRS}
+    ${IMGUI_DIR}
+    ${IMGUI_DIR}/backends
 )
 
 # ===== Self-contained bin/: app-local runtime DLLs =====

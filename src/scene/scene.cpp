@@ -4,7 +4,9 @@
 #include "resource/data/vertex.hpp"
 #include "scene/primitive_batching.hpp"
 #include "render/material/material.hpp"
+#include <algorithm>
 #include <optional>
+#include <type_traits>
 
 namespace scene {
 
@@ -53,7 +55,9 @@ Scene::Scene() : skyboxCubeMeshData_(makeSkyboxCubeMeshData()) {}
 
 Scene::~Scene() {
     objects_.clear();
+    lights_.clear();
     cachedItems_.clear();
+    sceneLightId = 1;
     skybox_ = std::nullopt;
 }
 
@@ -62,13 +66,83 @@ void Scene::addObject(std::shared_ptr<SceneObject> object) {
     itemsDirty_ = true;
 }
 
+Light& Scene::addLight(Light light) {
+    light.lightId = sceneLightId++;
+    lights_.emplace_back(std::move(light));
+    return lights_.back();
+}
+
+bool   Scene::removeLight(uint32_t id) {
+    auto remove = std::erase_if(lights_, [id](const auto& l){
+        return l.lightId == id;
+    });
+    return remove > 0;
+}
+
+Light* Scene::findLight(uint32_t id) {
+    auto it = std::ranges::find_if(lights_, [id](const auto& l){
+        return l.lightId == id;
+    });
+    if (it == lights_.end()) return nullptr;
+    return &*it;
+}
+
+const Light* Scene::findLight(uint32_t id) const {
+    auto it = std::ranges::find_if(lights_, [id](const auto& l){
+        return l.lightId == id;
+    });
+    if (it == lights_.end()) return nullptr;
+    return &*it;
+}
+
+std::span<const render::GpuLight> Scene::collectLights() const {
+    // Mutable light references may survive between frames. Reuse CPU storage
+    // and let each frame slot compare only the fields visible to the shader.
+    packedLights_.clear();
+    packedLights_.reserve(render::kMaxLights);
+    for (const auto& light : lights_) {
+        if (!light.enabled) continue;
+        if (packedLights_.size() == render::kMaxLights) {
+            if (!lightLimitExceeded_) {
+                platform::LogLocator::get().write(platform::LogLevel::Warning,
+                    "Forward light limit exceeded; ignoring additional enabled lights");
+                lightLimitExceeded_ = true;
+            }
+            return packedLights_;
+        }
+        auto& dst = packedLights_.emplace_back();
+        visitLight(light, [&](const auto& src) {
+            using T = std::remove_cvref_t<decltype(src)>;
+            if constexpr (T::type == LightType::Point) {
+                dst.positionType = glm::vec4(src.transform.position, 1.0f);
+                dst.energy = glm::vec4(src.color * src.intensity, src.range);
+            } else {
+                const glm::mat4 rotation = Transform{.rotation = src.transform.rotation}.toMatrix();
+                if constexpr (T::type == LightType::Directional) {
+                    dst.axisX = rotation[2]; // Local -Z is the direction of travel.
+                    dst.energy = glm::vec4(src.color * src.irradiance, 0.0f);
+                } else {
+                    dst.positionType = glm::vec4(src.transform.position, 2.0f);
+                    dst.energy = glm::vec4(src.color * src.radiance, src.twoSided ? 1.0f : 0.0f);
+                    dst.axisX = rotation[0] * std::max(src.halfWidth, 0.0f);
+                    dst.axisY = rotation[1] * std::max(src.halfHeight, 0.0f);
+                }
+            }
+        });
+    }
+    lightLimitExceeded_ = false;
+    return packedLights_;
+}
+
 bool Scene::isValid() {
-    return !objects_.empty() || !cachedItems_.empty();
+    return !objects_.empty() || !cachedItems_.empty() || !lights_.empty();
 }
 
 void Scene::clear() {
     objects_.clear();
+    lights_.clear();
     cachedItems_.clear();
+    sceneLightId = 1;
     skybox_ = std::nullopt;
     itemsDirty_ = true;
     platform::LogLocator::get().write(platform::LogLevel::Info, "[scene] scene cleaned");

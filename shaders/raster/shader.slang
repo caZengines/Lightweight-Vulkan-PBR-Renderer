@@ -1,6 +1,7 @@
 #language slang 2026
 import common;
 import brdf;
+import lights;
 import frames_uniforms;
 import material_common;
 import material_extension;
@@ -118,32 +119,22 @@ float4 fragMain(VertexOutput inVert) : SV_Target {
     float3 f0 = float3(0.04, 0.04, 0.04);
     f0 = lerp(f0, baseColor.rgb, metallic);
 
-    // Initialize outgoing radiance accumulator
-    float3 Lo = float3(0.0, 0.0, 0.0);
-
-    // Calculate light direction and attenuation
-    float3 worldLightDir = ubo.light.position.xyz - inVert.worldPos;
     float3 worldViewDir = ubo.cameraPos.xyz - inVert.worldPos;
-    float3 L = normalize(worldLightDir);
     float3 V = normalize(worldViewDir);
-    float3 H = normalize(L + V);
-    float dist = length(worldLightDir);
-    float attenuation = 1.0 / (dist * dist); // Inverse square falloff
-    float3 radiance = ubo.light.color.rgb * ubo.light.intensity * attenuation;
     // calculate reflect direction;
     float3 R = reflect(-V, N_w);
 
     float maxLod = 5.0f;
     // === clearcoat ===
-    float ccFactor = material.clearcoatFactor;
+    float ccFactor = 0.0;
+    float3 Ncc = N_w;
     float ccRoughness = material.clearcoatRoughness;
     float F_coat = 0.0;
     float3 invF = float3(1.0);
 
-    float3 ccSpec = float3(0.0);
     float3 ccAmbient = float3(0.0);
     if (kHasClearcoat != 0 && ((ubo.featureMask & FEATURE_CLEARCOAT) != 0u)) {
-        float3 Ncc = N_w;
+        ccFactor = material.clearcoatFactor;
         float2 ccUv = applyClearcoatTextureTransform(
             0, selectUv((material.flags >> 1) & 1, inVert.UV0, inVert.UV1));
         ccFactor *= clearcoatMaps[0].Sample(clearcoatSamplers[0], ccUv).r;
@@ -168,12 +159,6 @@ float4 fragMain(VertexOutput inVert) : SV_Target {
         F_coat = saturate((0.04 + 0.96 * pow(1.0 - NdotVcc, 5.0)) * ccFactor);
         if (F_coat > 0.0) {
             invF = float3(1.0 - F_coat);
-            float NdotLcc = saturate(dot(Ncc, L));
-            float NdotHcc = saturate(dot(Ncc, H));
-            float Dcc = DistributionGGX(NdotHcc, ccRoughness);
-            float Gcc = GeometrySmith(NdotVcc, NdotLcc, ccRoughness);
-            ccSpec = (Dcc * Gcc * F_coat) / (4.0 * NdotVcc * NdotLcc + 0.0001)
-           * radiance * NdotLcc;
             // Calculate clearcoat reflection
             float3 Rcc = reflect(-V, Ncc);
             float3 ccEnv = environmentMap.SampleLevel(
@@ -182,31 +167,10 @@ float4 fragMain(VertexOutput inVert) : SV_Target {
         }
     }
 
-    // === BRDF EVALUATION ===
-    float NdotL = max(dot(N_w, L), 0.0); // Lambertian falloff
+    // === ENVIRONMENT LIGHTING ===
     float NdotV = max(dot(N_w, V), 0.0); // View angle
-    float NdotH = max(dot(N_w, H), 0.0);
-    float HdotV = max(dot(H, V), 0.0); // For Fresnel calculation
-
-
-    // Evaluate Cook-Torrance BRDF components
-    float D = DistributionGGX(NdotH, roughness); // Normal distribution
-    float G = GeometrySmith(NdotV, NdotL, roughness);
-    float3 F = FresnelSchlick(HdotV, f0);
-
-    // Calculate specular BRDF
-    float3 numerator = D * G * F;
-    float denominator = 4 * NdotV * NdotL + 0.0001;
-    float3 specular = numerator / denominator;
-
-    float3 kS = F;
-    float3 kD = float3(1.0, 1.0, 1.0) - kS;
-    kD *= 1.0 - metallic;
-    float3 baseDiffuse = kD * diffuseBRDF(baseColor.rgb);
-    float3 baseSpecular = specular;
-
-    float3 baseLo = (baseDiffuse + baseSpecular) * invF * radiance * NdotL;
-    Lo = baseLo + ccSpec;
+    float3 F = FresnelSchlick(NdotV, f0);
+    float3 kD = (float3(1.0, 1.0, 1.0) - F) * (1.0 - metallic);
 
     // specular reflection approximation
     float3 envSpec = environmentMap.SampleLevel(environmentSampler, R, roughness * maxLod).rgb;
@@ -217,43 +181,17 @@ float4 fragMain(VertexOutput inVert) : SV_Target {
     float3 ambient = (envDiff * kD * baseColor.rgb + envSpecTerm) * ao * invF;
 
     float3 emission = emissive * material.emissiveFactor.rgb * invF;
-    float3 color =emission + Lo + ambient + ccAmbient;
+    LightingSurface surface;
+    surface.position = inVert.worldPos;
+    surface.V = V;
+    surface.N = N_w;
+    surface.diffuse = diffuseBRDF(baseColor.rgb * (1.0 - metallic));
+    surface.f0 = f0;
+    surface.roughness = roughness;
+    surface.coatN = Ncc;
+    surface.coatFactor = ccFactor;
+    surface.coatRoughness = ccRoughness;
+    float3 color = emission + ambient + ccAmbient + directLighting(surface);
 
     return float4(color, baseColor.a);
 }
-
-// --- just for particle test, it should be cleared at a later time --- //
-struct Particle {
-    float4 position;
-    float4 velocity;
-    float4 color;
-};
-[[vk::binding(0, 2)]] StructuredBuffer<Particle> particleIn;
-
-struct ParticleVertexOutput {
-    float4 pos : SV_POSITION;
-    float4 color : COLOR0;
-    float pointSize : SV_PointSize;
-};
-
-struct ParticleFragInput {
-    float4 pos : SV_POSITION;
-    float4 color : COLOR0;
-};
-
-[shader("vertex")]
-ParticleVertexOutput particleVertMain(uint vertexId : SV_VertexID) {
-    const Particle p = particleIn[vertexId];
-    ParticleVertexOutput o;
-
-    o.pos = mul(ubo.proj, mul(ubo.view, float4(p.position.xyz, 1.0)));
-    o.color = p.color;
-    o.pointSize = 2.0;
-    return o;
-}
-
-[shader("fragment")]
-float4 particleFragMain(ParticleFragInput i) : SV_Target {
-    return i.color;
-}
-// --------------------------------------------------------------------- //

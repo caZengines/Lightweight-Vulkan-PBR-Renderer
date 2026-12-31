@@ -26,7 +26,7 @@ uint32_t resolveMipLevels(const TextureDesc& desc) {
     return desc.generateMips ? maxMipLevels(desc) : 1;
 }
 
-void validateTextureDesc(const TextureDesc& desc, const TextureUpload& upload,
+void validateTextureDesc(const TextureDesc& desc,
                          uint32_t mipLevels) {
     if (desc.imageType != vk::ImageType::e2D) {
         throw std::invalid_argument("TextureGPU: only 2D images are supported");
@@ -44,10 +44,8 @@ void validateTextureDesc(const TextureDesc& desc, const TextureUpload& upload,
     if (desc.format == vk::Format::eUndefined) {
         throw std::invalid_argument("TextureGPU: texture format is undefined");
     }
-    if (!(desc.usages & vk::ImageUsageFlagBits::eTransferDst) ||
-        !(desc.usages & vk::ImageUsageFlagBits::eSampled)) {
-        throw std::invalid_argument(
-            "TextureGPU: usages must include transfer-dst and sampled");
+    if (!(desc.usages & vk::ImageUsageFlagBits::eSampled)) {
+        throw std::invalid_argument("TextureGPU: sampled usage required");
     }
     if (mipLevels > maxMipLevels(desc)) {
         throw std::invalid_argument("TextureGPU: mip level count exceeds the image size");
@@ -69,7 +67,12 @@ void validateTextureDesc(const TextureDesc& desc, const TextureUpload& upload,
             throw std::invalid_argument("TextureGPU: cube textures must be square");
         }
     }
+}
 
+void validateUpload(const TextureDesc& desc, const TextureUpload& upload) {
+    if (!(desc.usages & vk::ImageUsageFlagBits::eTransferDst)) {
+        throw std::invalid_argument("TextureGPU: transfer-dst usage required for upload");
+    }
     if (upload.data.empty()) {
         throw std::invalid_argument("TextureGPU: texture upload has no data");
     }
@@ -81,7 +84,7 @@ void validateTextureDesc(const TextureDesc& desc, const TextureUpload& upload,
             throw std::invalid_argument(
                 "TextureGPU: upload region layer count must be non-zero");
         }
-        if (region.mipLevel >= mipLevels) {
+        if (region.mipLevel >= desc.mipLevels) {
             throw std::invalid_argument("TextureGPU: upload region mip is out of range");
         }
         if (region.baseArrayLayer > desc.arrayLayers ||
@@ -111,9 +114,16 @@ void validateTextureDesc(const TextureDesc& desc, const TextureUpload& upload,
 TextureGPU::TextureGPU(VmaAllocator allocator, UploadQueue& uploadQueue,
                        const rhi::RhiFactory& rhiFactory, const TextureDesc& desc,
                        const TextureUpload& upload)
+    : TextureGPU(allocator, rhiFactory, desc) {
+    validateUpload(desc_, upload);
+    uploadQueue.uploadImage(upload, desc_, vmaImage_);
+}
+
+TextureGPU::TextureGPU(VmaAllocator allocator, const rhi::RhiFactory& rhiFactory,
+                       const TextureDesc& desc)
     : desc_(desc) {
     desc_.mipLevels = resolveMipLevels(desc_);
-    validateTextureDesc(desc_, upload, desc_.mipLevels);
+    validateTextureDesc(desc_, desc_.mipLevels);
 
     vk::ImageCreateInfo imageCI{};
     imageCI.setExtent(desc_.extent)
@@ -131,8 +141,6 @@ TextureGPU::TextureGPU(VmaAllocator allocator, UploadQueue& uploadQueue,
     vmaImage_ = rhi::VmaImage(allocator,
                               static_cast<const VkImageCreateInfo&>(imageCI),
                               allocCI);
-
-    uploadQueue.uploadImage(upload, desc_, vmaImage_);
 
     const bool cubeCompatible =
         !!(desc_.flags & vk::ImageCreateFlagBits::eCubeCompatible);

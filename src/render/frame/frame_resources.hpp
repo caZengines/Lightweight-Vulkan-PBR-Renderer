@@ -1,6 +1,8 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 
@@ -8,6 +10,7 @@
 
 #include "rhi/descriptor/descriptor_set_allocator.hpp"
 #include "rhi/memory/vma_allocator.hpp"
+#include "render/frame/gpu_light.hpp"
 
 namespace rhi {
 class CommandPool;
@@ -43,6 +46,9 @@ public:
     // Uniform buffers / descriptor sets / command buffers survive untouched.
     void recreateSync(uint32_t newImageCount);
 
+    // Only call after the slot fence signals. Empty lists use the UBO count alone.
+    void updateLights(uint32_t frame, std::span<const GpuLight> lights);
+
     [[nodiscard]] vk::raii::CommandBuffer& commandBuffer(uint32_t frame) { return commandBuffers_[frame]; }
     [[nodiscard]] const vk::raii::Fence&     inFlightFence(uint32_t frame) const { return inFlightFences_[frame]; }
     [[nodiscard]] const vk::raii::Semaphore& presentComplete(uint32_t frame) const { return presentComplete_[frame]; }
@@ -57,7 +63,7 @@ public:
     [[nodiscard]] uint64_t nextSignalValue() { return ++frameCount_; }
 
 private:
-    void createUniformBuffers(VmaAllocator alloc);
+    void createFrameBuffers(VmaAllocator alloc);
     void createCommandBuffers(rhi::CommandPool& graphicsPool);
     void createSyncObjects(uint32_t imageCount);
     void createPerFrameSets(rhi::DescriptorSetAllocator& descriptorSets,
@@ -68,6 +74,11 @@ private:
     rhi::DescriptorSetAllocator*          descriptorSets_ = nullptr;  // non-owning
 
     std::vector<rhi::VmaBuffer>           uniformBuffers_;
+    struct LightSlot {
+        rhi::VmaBuffer buffer;
+        std::vector<GpuLight> uploaded;
+    };
+    std::array<LightSlot, kMaxFramesInFlight> lightSlots_{};
     std::vector<rhi::DescriptorSetId>     perFrameSetIds_;
     std::vector<vk::DescriptorSet>        perFrameSetHandles_;
     std::vector<vk::raii::CommandBuffer>  commandBuffers_;

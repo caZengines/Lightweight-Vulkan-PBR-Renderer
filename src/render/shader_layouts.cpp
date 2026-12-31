@@ -6,7 +6,6 @@
 #include <array>
 #include <stdexcept>
 #include <string_view>
-#include <vector>
 
 namespace render {
 
@@ -16,16 +15,7 @@ ShaderLayouts resolveShaderLayouts(const DescriptorSetLayoutLibrary& library,
         throw std::invalid_argument("ShaderPrograms requires a material shader path");
     }
 
-    std::vector<std::string_view> mainPaths;
-    mainPaths.reserve(3);
-    mainPaths.emplace_back(programs.material.path);
-    if (!programs.particles.path.empty()) {
-        mainPaths.emplace_back(programs.particles.path);
-    }
-    if (programs.hasCompute()) {
-        mainPaths.emplace_back(programs.compute.path);
-    }
-
+    const std::array<std::string_view, 1> mainPaths{programs.material.path};
     ShaderLayouts result{};
     result.main = &library.layoutSetFor(mainPaths);
     if (programs.hasSkybox()) {

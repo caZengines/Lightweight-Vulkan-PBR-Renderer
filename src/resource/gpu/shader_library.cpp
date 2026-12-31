@@ -49,7 +49,7 @@ std::string describeEntryPoints(
 }  // namespace
 
 ShaderLibrary::ShaderLibrary(RenderContext& rct)
-    : rct_(rct) {}
+    : device_(rct.device) {}
 
 const ShaderLibrary::Module& ShaderLibrary::entry(std::string_view spirvPath) const {
     const std::string key{spirvPath};
@@ -150,7 +150,7 @@ const ShaderLibrary::Module& ShaderLibrary::entry(std::string_view spirvPath) co
     ci.setCodeSize(code.size()).setPCode(reinterpret_cast<const uint32_t*>(code.data()));
 
     Module newModule{
-        .module       = vk::raii::ShaderModule(rct_.device, ci),
+        .module       = vk::raii::ShaderModule(device_, ci),
         .entryPoints  = std::move(entryPoints),
         .bindings     = std::move(bindings),
         .specializationConstants = std::move(specConstants),

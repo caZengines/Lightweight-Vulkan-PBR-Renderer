@@ -68,6 +68,7 @@ private:
     void initResources();   // upload queue, registry, asset registry
     void initSamplers();
     void initContent();     // DemoScene: materials + scene objects
+    void initEnvironment();
     void initRender();      // descriptor layout/pool, material sets, renderer
 
     render::FrameInput makeFrameInput() const ;
@@ -91,7 +92,6 @@ private:
     std::unique_ptr<rhi::Surface>               surface_;
     std::unique_ptr<rhi::RhiFactory>            rhiFactory_;
     std::unique_ptr<rhi::CommandPool>           graphicsCommandPool_;
-    std::unique_ptr<rhi::CommandPool>           computeCommandPool_;
     std::unique_ptr<rhi::CommandPool>           transientCommandPool_;
 
     // --- resource (Layer 2) ---

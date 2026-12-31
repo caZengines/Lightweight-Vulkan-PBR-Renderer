@@ -45,6 +45,12 @@ rhi::DescriptorBindingTable globalSetBindings() {
                     .setDescriptorCount(1)
                     .setStageFlags(vk::ShaderStageFlagBits::eAll);
     table.emplace_back(std::move(skyboxSampler));
+    rhi::DescriptorBinding lights{};
+    lights.vk.setBinding(3)
+             .setDescriptorType(vk::DescriptorType::eStorageBuffer)
+             .setDescriptorCount(1)
+             .setStageFlags(vk::ShaderStageFlagBits::eAll);
+    table.emplace_back(std::move(lights));
     return table;
 }
 
@@ -53,10 +59,10 @@ rhi::DescriptorBindingTable globalSetBindings() {
 DescriptorSetLayoutLibrary::DescriptorSetLayoutLibrary(RenderContext& rct, 
                                                        const resource::ShaderLibrary& shaderLibrary,
                                                        std::span<const rhi::DescriptorBinding> globalBindings)
-    : rct_(rct), library_(shaderLibrary) 
+    : device_(rct.device), library_(shaderLibrary) 
 {
     vk::DescriptorSetLayoutCreateInfo ci{};
-    emptyLayout_ = vk::raii::DescriptorSetLayout(rct_.device, ci);
+    emptyLayout_ = vk::raii::DescriptorSetLayout(device_, ci);
     if (globalBindings.empty()) return;
     rhi::DescriptorBindingTable bindings(globalBindings.begin(), globalBindings.end());
     setGlobalLayout(bindings);
@@ -126,6 +132,19 @@ LayoutSet DescriptorSetLayoutLibrary::buildCachedLayoutSet(const cacheKey& paths
         // Set 0 is the hand-made layout.  Its entries have empty names; the
         // renderer writes it by number.
         if (tables.empty()) tables.resize(1);
+        for (const auto& reflected : tables[0]) {
+            const auto& required = reflected.vk;
+            const auto found = std::ranges::find_if(globalBindings_, [&](const auto& b) {
+                return b.vk.binding == required.binding;
+            });
+            if (found == globalBindings_.end() ||
+                found->vk.descriptorType != required.descriptorType ||
+                found->vk.descriptorCount != required.descriptorCount ||
+                (found->vk.stageFlags & required.stageFlags) != required.stageFlags) {
+                throw std::runtime_error("Shader incompatible with Set 0 binding " +
+                                         std::to_string(required.binding));
+            }
+        }
         tables[0] = globalBindings_;
     }
     cached.bindingTables = std::move(tables);
@@ -154,7 +173,7 @@ vk::raii::DescriptorSetLayout DescriptorSetLayoutLibrary::createLayout(
     const std::vector<vk::DescriptorSetLayoutBinding> vkBindings = rhi::vkBindingsOf(bindings);
     vk::DescriptorSetLayoutCreateInfo info{};
     info.setBindings(vkBindings);
-    return vk::raii::DescriptorSetLayout(rct_.device, info);
+    return vk::raii::DescriptorSetLayout(device_, info);
 }
 
 std::vector<rhi::DescriptorBindingTable>

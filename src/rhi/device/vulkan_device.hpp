@@ -30,7 +30,6 @@ class VulkanDevice {
         uint32_t                    transferQueueIndex = ~0;
 
         vk::raii::Queue             graphicsQueue  = nullptr;
-        vk::raii::Queue             computeQueue   = nullptr;
         vk::raii::Queue             transferQueue  = nullptr;
         vk::SampleCountFlagBits     msaaSamples    = vk::SampleCountFlagBits::e1;
 

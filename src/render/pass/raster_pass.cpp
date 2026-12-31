@@ -125,16 +125,6 @@ void RasterPass::record(const PassContext& ctx) const {
 
     drawBuckets(input_.blendBuckets);
 
-    if(input_.particles.pipeline && input_.particles.vertexCount > 0) {
-        binder.bind(ctx, *input_.particles.pipeline);
-        ctx.cmd.bindDescriptorSets(vk::PipelineBindPoint::eGraphics,
-                                   input_.particles.pipeline->layout(),
-                                   2,
-                                   input_.particles.set,
-                                   nullptr);
-        ctx.cmd.draw(input_.particles.vertexCount, 1, 0, 0);
-    }
-
     ctx.cmd.endRendering();
 }
 

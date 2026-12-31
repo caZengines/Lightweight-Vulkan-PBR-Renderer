@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <functional>
 #include <unordered_map>
 
 
@@ -21,6 +22,11 @@ namespace resource {
 
 class AssetRegistry;
 class ResourceRegistry;
+
+// Both images are borrowed. Finish all GPU work and leave all six RGBA16F
+// layers shader-readable before returning.
+using PanoramaConverter = std::function<void(const TextureGPU& panorama,
+                                             const rhi::VmaImage& cube, uint32_t faceSize)>;
 
 // ---------------------------------------------------------------------------
 // MeshGPU — GPU half of a mesh: vertex + index buffers only
@@ -66,6 +72,8 @@ class ResourceRegistry {
         // Convenience path for a single-layer ImageData upload.
         uint32_t createTextureGPU(const ImageData& image, const TextureDesc& desc);
 
+        uint32_t createEnvironment(const ImageData& panorama, const PanoramaConverter& convert);
+
         // --- Lookups (handle must be valid) ---
         const MeshGPU&    mesh(const AssetHandle& handle) const;
         const TextureGPU& texture(const AssetHandle& handle) const;
@@ -85,6 +93,8 @@ class ResourceRegistry {
         UploadQueue& uploadQueue() { return uploadQueue_; }
 
     private:
+        std::unique_ptr<TextureGPU> buildTextureGPU(const ImageData& image,
+                                                    const TextureDesc& desc) const;
         std::unique_ptr<TextureGPU> buildTextureGPU(const TextureUpload& upload,
                                                     const TextureDesc& desc) const;
 

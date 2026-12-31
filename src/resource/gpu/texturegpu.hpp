@@ -76,8 +76,8 @@ struct TextureUpload {
 
 // ---------------------------------------------------------------------------
 // TextureGPU — owns a sampled image and the view covering all its layers/mips.
-// ResourceRegistry is the intended creator/owner. Construction synchronously
-// uploads the base level and optionally generates the mip chain.
+// ResourceRegistry is the intended creator/owner. Storage targets are filled by
+// a synchronous producer before the registry publishes them.
 // ---------------------------------------------------------------------------
 class TextureGPU {
     public:
@@ -90,6 +90,8 @@ class TextureGPU {
 
     private:
         friend class ResourceRegistry;
+        TextureGPU(VmaAllocator allocator, const rhi::RhiFactory& factory,
+                   const TextureDesc& desc);
         TextureGPU(VmaAllocator allocator, UploadQueue& uploadQueue,
            const rhi::RhiFactory& rhiFactory, const TextureDesc& desc,
            const TextureUpload& upload);

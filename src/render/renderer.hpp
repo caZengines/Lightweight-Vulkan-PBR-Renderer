@@ -18,7 +18,6 @@
 #include "render/frame/render_item.hpp"
 #include "render/frame/render_settings.hpp"
 #include "render/frame/render_target.hpp"
-#include "render/compute/compute_resources.hpp"
 #include "render/material/material_pipeline_key.hpp"
 #include "rhi/device/render_context.hpp"
 #include "rhi/descriptor/descriptor_set_allocator.hpp"
@@ -31,7 +30,6 @@ class Window;
 
 namespace resource {
 class ShaderLibrary;
-class UploadQueue;
 }  // namespace resource
 
 namespace rhi {
@@ -52,8 +50,6 @@ class PipelineLayout;
 class PipelineLayoutLibrary;
 class GraphicsPipeline;
 class GraphicsPipelineLibrary;
-class ComputePipeline;
-class ComputePipelineLibrary;
 class LayoutSet;
 class FrameInput;
 
@@ -71,8 +67,7 @@ struct SurfaceTimingSupport {
 
 // Fills one frame: acquire -> [app records] -> submit/present.
 // Orchestration only: per-frame state lives in FrameResources, drawing lives in
-// RasterPass/ComputePass, and pipeline objects are cached per family in
-// GraphicsPipelineLibrary / ComputePipelineLibrary.
+// RasterPass, and GraphicsPipelineLibrary owns the cached pipelines.
 class Renderer final {
 public:
     struct FrameContext {
@@ -89,7 +84,6 @@ public:
         rhi::DescriptorSetAllocator&                descriptorSets;  // app-owned, must outlive us
         const resource::ShaderLibrary&              shaders;         // app-owned
         rhi::CommandPool&                           graphicsPool;
-        resource::UploadQueue&                      queue;
         scene::CameraManager&                       cameras;         // active() is read each frame
         const RuntimeSettings&                      settings;
         const vk::raii::SurfaceKHR&                 surface;
@@ -118,7 +112,6 @@ private:
     void createPipelines();
     void ensureRasterPipelines(const SceneTarget& target);
     [[nodiscard]] const GraphicsPipeline* skyboxPipelineFor(const SceneTarget& target);
-    [[nodiscard]] const GraphicsPipeline* particlePipelineFor(const SceneTarget& target);
     [[nodiscard]] const GraphicsPipeline* rasterPipelineFor(
         MaterialPipelineKey key, bool blend, const SceneTarget& target);
     [[nodiscard]] const GraphicsPipeline* tonemapPipelineFor(vk::Format presentFormat);
@@ -135,7 +128,6 @@ private:
     VmaAllocator                  alloc_ = nullptr;
     scene::CameraManager&         cameras_;
     rhi::CommandPool&             graphicsPool_;
-    resource::UploadQueue&        queue_;
     const rhi::RhiFactory&        rhiFactory_;
     const RuntimeSettings&        settings_;
     FrameInput                    frameInput_{};
@@ -166,11 +158,9 @@ private:
 
     std::unique_ptr<PipelineLayoutLibrary>      pipelineLayouts_;
     std::unique_ptr<GraphicsPipelineLibrary>    graphicsPipelines_;
-    std::unique_ptr<ComputePipelineLibrary>     computePipelines_;
     std::unique_ptr<rhi::Swapchain>             swapchain_;
     SceneResources                              sceneResources_{};
     std::unique_ptr<FrameResources>             frames_;
-    std::unique_ptr<ComputeResources>           computeResources_;
     std::unique_ptr<CommandRecorder>            recorder_;
 
     struct RasterVariants {
@@ -190,10 +180,8 @@ private:
     // depth-sorted per frame; rasterBuckets_ views into this storage.
     std::vector<const RenderItem*>   blendDrawItems_;
     const GraphicsPipeline*   skyboxPipeline_      = nullptr;
-    const GraphicsPipeline*   particlePipeline_    = nullptr;
     const GraphicsPipeline*   tonemapPipeline_     = nullptr;
     vk::Format                tonemapPipelineFormat_ = vk::Format::eUndefined;
-    const ComputePipeline*    computePipeline_     = nullptr;
     std::vector<rhi::DescriptorSetId> tonemapSetIds_;
     std::vector<vk::DescriptorSet>    tonemapSetHandles_;
 
