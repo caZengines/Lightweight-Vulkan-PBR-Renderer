@@ -64,11 +64,6 @@ void convertPanorama(RenderContext& context, const rhi::RhiFactory& factory,
     constexpr uint32_t groupSize = 8;  // Matches csMain's X and Y dimensions.
     const auto groups = (faceSize + groupSize - 1) / groupSize;
     cmd.dispatch(groups, groups, 6);
-    factory.imageBarrier(cmd, cube.getHandle(), vk::ImageLayout::eGeneral,
-                         vk::ImageLayout::eShaderReadOnlyOptimal,
-                         vk::AccessFlagBits2::eShaderStorageWrite, vk::AccessFlagBits2::eShaderSampledRead,
-                         vk::PipelineStageFlagBits2::eComputeShader, vk::PipelineStageFlagBits2::eFragmentShader,
-                         vk::ImageAspectFlagBits::eColor, 6);
     pool.endSingleTimeCommands(std::move(cmd));
 }
 

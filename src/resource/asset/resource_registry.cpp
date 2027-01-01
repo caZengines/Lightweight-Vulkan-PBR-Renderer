@@ -119,7 +119,7 @@ std::unique_ptr<TextureGPU> ResourceRegistry::buildTextureGPU(const ImageData& i
         half.reserve(pixels.size());
         for (float value : pixels) {
             // Keep HDR highlights finite in binary16.
-            half.push_back(glm::packHalf1x16(std::clamp(value, -65504.0f, 65504.0f)));
+            half.emplace_back(glm::packHalf1x16(std::clamp(value, -65504.0f, 65504.0f)));
         }
         bytes = std::as_bytes(std::span{half});
     } else if (desc.format != vk::Format(toVkFormat(format)) &&
@@ -163,9 +163,11 @@ uint32_t ResourceRegistry::createEnvironment(const ImageData& panorama,
     desc.extent = vk::Extent3D(side, side, 1);
     desc.arrayLayers = 6;
     desc.flags = vk::ImageCreateFlagBits::eCubeCompatible;
-    desc.usages = vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eStorage;
-    auto cube = std::unique_ptr<TextureGPU>(new TextureGPU(allocator_, rhiFactory_, desc));
-    convert(*source, cube->vmaImage_, side);
+    desc.generateMips = true;
+    desc.usages |= vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eTransferSrc;
+    auto cube = createStorageTexture(desc);
+    convert(*source, cube->image(), side);
+    uploadQueue_.finishComputedImage(cube->image(), cube->desc());
     const uint32_t id = nextId_++;
     textures_[id] = std::move(cube);
     return id;
@@ -174,6 +176,13 @@ uint32_t ResourceRegistry::createEnvironment(const ImageData& panorama,
 std::unique_ptr<TextureGPU> ResourceRegistry::buildTextureGPU(const TextureUpload& upload,
                                                               const TextureDesc& desc) const {
     return std::unique_ptr<TextureGPU>(new TextureGPU{allocator_, uploadQueue_, rhiFactory_, desc, upload});
+}
+
+std::unique_ptr<TextureGPU> ResourceRegistry::createStorageTexture(const TextureDesc& desc) const {
+    if (!(desc.usages & vk::ImageUsageFlagBits::eStorage)) {
+        throw std::invalid_argument("Storage texture requires storage usage");
+    }
+    return std::unique_ptr<TextureGPU>(new TextureGPU(allocator_, rhiFactory_, desc));
 }
 
 const MeshGPU& ResourceRegistry::mesh(const AssetHandle& handle) const {

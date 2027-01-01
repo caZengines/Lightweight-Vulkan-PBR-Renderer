@@ -31,7 +31,7 @@ constexpr std::array<int, static_cast<uint32_t>(Key::Count)> kGlfwKeys = {
     GLFW_KEY_LEFT_CONTROL,
     GLFW_KEY_LEFT_ALT,
     GLFW_KEY_TAB,
-    GLFW_KEY_F5
+    GLFW_KEY_F6
 };
 
 // GLFW mouse button codes: LEFT=0, RIGHT=1, MIDDLE=2.

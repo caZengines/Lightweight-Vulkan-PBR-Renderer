@@ -108,7 +108,6 @@ void VulkanDevice::pickPhysicalDevice(){
                                      std::to_string(VK_VERSION_PATCH(deviceProperties.apiVersion));
             platform::LogLocator::get().write(platform::LogLevel::Info, "API Version: " + apiVersion);
         }
-        setSampleCount();
     }
     else{
         throw std::runtime_error("failed to find a suitable GPU! ");
@@ -224,49 +223,4 @@ void VulkanDevice::createLogicalDevice(){
 //     }
 // }
 
-void VulkanDevice::setSampleCount(){
-    vk::PhysicalDeviceProperties physicalDeviceProperties = physicalDevice.getProperties();
-    vk::SampleCountFlags counts = physicalDeviceProperties.limits.framebufferColorSampleCounts & physicalDeviceProperties.limits.framebufferDepthSampleCounts;
-    std::map<int, vk::SampleCountFlagBits>     usableSampleCounts;
-    usableSampleCounts.insert({1, vk::SampleCountFlagBits::e1});
-    constexpr std::array candidates = {
-        std::pair{1,  vk::SampleCountFlagBits::e1},
-        std::pair{2,  vk::SampleCountFlagBits::e2},
-        std::pair{4,  vk::SampleCountFlagBits::e4},
-        std::pair{8,  vk::SampleCountFlagBits::e8},
-        std::pair{16, vk::SampleCountFlagBits::e16},
-        std::pair{32, vk::SampleCountFlagBits::e32},
-        std::pair{64, vk::SampleCountFlagBits::e64}
-    };
-    for (auto [count, flag] : candidates){
-        if (counts & flag) {
-            usableSampleCounts.emplace(count, flag);
-        }
-    }
-    std::string msaaCounts;
-    for (const auto& [count, flag] : usableSampleCounts) {
-        msaaCounts += std::to_string(count) + " ";
-    }
-    platform::LogLocator::get().write(platform::LogLevel::Info, "Select MSAA Sample count: " + msaaCounts);
-    msaaSamples = vk::SampleCountFlagBits::e4;
-    platform::LogLocator::get().write(platform::LogLevel::Info, "Anti-Aliasing Mode: MSAA X4");
-    // std::cout << '\n';
-    // while (true) {
-    //     int idx = 0;
-    //     if (!(std::cin >> idx)){
-    //         std::cin.clear();
-    //         std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
-    //         std::cerr << "Invalid input, please enter a number.\n";
-    //         continue;
-    //     }
-
-    //     if (auto it = usableSampleCounts.find(idx); it != usableSampleCounts.end()) {
-    //         msaaSamples = it->second;
-    //         std::cout << "Anti-Aliasing Mode: MSAA X" << idx << '\n';
-    //         break;
-    //     } else {
-    //         std::cerr << "Unsupported sample count! \n";
-    //     }
-    // }
-}
 }  // namespace rhi

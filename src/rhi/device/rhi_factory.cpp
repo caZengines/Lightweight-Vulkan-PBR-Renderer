@@ -61,12 +61,13 @@ void RhiFactory::imageBarrier(vk::raii::CommandBuffer& cmd,
                               vk::PipelineStageFlags2 srcStage,
                               vk::PipelineStageFlags2 dstStage,
                               vk::ImageAspectFlags aspect,
-                              uint32_t layerCount) const {
+                              uint32_t layerCount,
+                              uint32_t baseMip, uint32_t mipCount) const {
     vk::ImageMemoryBarrier2 barrier{};
     vk::ImageSubresourceRange range{};
     range.setAspectMask(aspect)
-         .setBaseMipLevel(0)
-         .setLevelCount(1)
+         .setBaseMipLevel(baseMip)
+         .setLevelCount(mipCount)
          .setBaseArrayLayer(0)
          .setLayerCount(layerCount);
     barrier.setSrcStageMask(srcStage)

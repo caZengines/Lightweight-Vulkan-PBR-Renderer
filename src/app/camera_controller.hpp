@@ -26,7 +26,7 @@ public:
     void setWindow(platform::Window& window);
 
     // Per-frame: camera hotkeys + camera navigation + scroll zoom.
-    void update(const ActionContext& actions, const platform::Input& input, float deltaTime);
+    void update(const ActionContext& actions, const platform::Input& input, float deltaTime, InputGate gate);
 
 private:
     void updateTitle();

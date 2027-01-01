@@ -1,5 +1,6 @@
 #language slang 2026
 import post_process_common;
+import frames_uniforms;
 #include "fullscreen_triangle.slang"
 
 float3 tonemapACESApprox(float3 x) {
@@ -35,6 +36,7 @@ float3 tonemapReinhard(float3 c) {
 [shader("fragment")]
 float4 tonemapFragMain(PostProcessVSOut in) {
     float3 hdr = sceneHdr.Sample(sceneHdrSampler, in.uv).rgb;
+    if (ubo.debugView != 0) return float4(saturate(hdr), 1.0);
     float3 c = hdr * exposure;
 
     c = tonemapReinhard(c);

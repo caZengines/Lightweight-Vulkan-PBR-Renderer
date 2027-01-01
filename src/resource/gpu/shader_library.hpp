@@ -38,6 +38,9 @@ struct RenderContext;
 
 namespace resource {
 
+// Backends that build their own pipelines retain the words for module creation.
+[[nodiscard]] std::vector<uint32_t> readSpirv(const std::string& absolutePath);
+
 struct ReflectSpecializationConstant {
     std::string name{};
     uint32_t    id  = 0;

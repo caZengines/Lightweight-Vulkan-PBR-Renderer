@@ -27,30 +27,19 @@ namespace render {
 
 rhi::DescriptorBindingTable globalSetBindings() {
     rhi::DescriptorBindingTable table;
-    rhi::DescriptorBinding ubo{};
-    ubo.vk.setBinding(0)
-          .setDescriptorType(vk::DescriptorType::eUniformBuffer)
-          .setDescriptorCount(1)
-          .setStageFlags(vk::ShaderStageFlagBits::eAll);   // the library forces eAll anyway
-    table.emplace_back(std::move(ubo));
-    rhi::DescriptorBinding skyboxtexture{};
-    skyboxtexture.vk.setBinding(1)
-                    .setDescriptorType(vk::DescriptorType::eSampledImage)
-                    .setDescriptorCount(1)
-                    .setStageFlags(vk::ShaderStageFlagBits::eAll);
-    table.emplace_back(std::move(skyboxtexture));
-    rhi::DescriptorBinding skyboxSampler{};
-    skyboxSampler.vk.setBinding(2)
-                    .setDescriptorType(vk::DescriptorType::eSampler)
-                    .setDescriptorCount(1)
-                    .setStageFlags(vk::ShaderStageFlagBits::eAll);
-    table.emplace_back(std::move(skyboxSampler));
-    rhi::DescriptorBinding lights{};
-    lights.vk.setBinding(3)
-             .setDescriptorType(vk::DescriptorType::eStorageBuffer)
-             .setDescriptorCount(1)
-             .setStageFlags(vk::ShaderStageFlagBits::eAll);
-    table.emplace_back(std::move(lights));
+    auto add = [&](uint32_t binding, vk::DescriptorType type) {
+        rhi::DescriptorBinding entry{};
+        entry.vk.setBinding(binding).setDescriptorType(type)
+                .setDescriptorCount(1).setStageFlags(vk::ShaderStageFlagBits::eAll);
+        table.emplace_back(std::move(entry));
+    };
+    add(0, vk::DescriptorType::eUniformBuffer);
+    add(1, vk::DescriptorType::eSampledImage);  // Skybox
+    add(2, vk::DescriptorType::eSampler);       // Shared by all environment images
+    add(3, vk::DescriptorType::eStorageBuffer); // Lights
+    add(4, vk::DescriptorType::eSampledImage);  // Diffuse irradiance
+    add(5, vk::DescriptorType::eSampledImage);  // GGX prefilter
+    add(6, vk::DescriptorType::eSampledImage);  // Split-sum BRDF LUT
     return table;
 }
 

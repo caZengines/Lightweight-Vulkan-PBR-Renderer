@@ -41,7 +41,7 @@ struct Config {
 
     // --- runtime settings ---
     // An empty path selects the six LDR faces below.
-    std::string hdrEnvironmentPath = "assets/environment/studio_small_08_2k.hdr";
+    std::string hdrEnvironmentPath = "assets/environment/shudu_lake_2k.hdr";
     std::array<std::string, 6> skyboxFacePaths{
         "assets/skybox/right.jpg",   // +X
         "assets/skybox/left.jpg",    // -X
@@ -58,11 +58,13 @@ struct Config {
 
     // Asset paths — stored relative, resolved to absolute in the constructor.
     std::string logPath           = "logs/engine.log";
-    std::string modelPath         = "assets/models/fixV.glb";
+    std::string modelPath         = "assets/models/2025_toyota_gr_supra_adro_widebody_kit.glb";
     std::string shaderPath        = "shaders/raster/slang.spv";
     std::string computeShaderPath = "shaders/compute/compute.spv";
+    std::string iblShaderPath     = "shaders/compute/ibl.spv";
     std::string skyboxShaderPath  = "shaders/scene/skybox.spv";
     std::string tonemapShaderPath = "shaders/post_process/tonemap.spv";
+    std::string uiShaderPath      = "shaders/ui/overlay.spv";
     std::vector<std::string> skyboxPaths{};
 
     Config() {
@@ -71,8 +73,10 @@ struct Config {
         modelPath         = platform::PlatformUtils::assetPath(modelPath);
         shaderPath        = platform::PlatformUtils::assetPath(shaderPath);
         computeShaderPath = platform::PlatformUtils::assetPath(computeShaderPath);
+        iblShaderPath     = platform::PlatformUtils::assetPath(iblShaderPath);
         skyboxShaderPath  = platform::PlatformUtils::assetPath(skyboxShaderPath);
         tonemapShaderPath = platform::PlatformUtils::assetPath(tonemapShaderPath);
+        uiShaderPath      = platform::PlatformUtils::assetPath(uiShaderPath);
         if (!hdrEnvironmentPath.empty()) {
             hdrEnvironmentPath = platform::PlatformUtils::assetPath(hdrEnvironmentPath);
         }

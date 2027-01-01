@@ -22,20 +22,15 @@ void FrameResources::init(vk::raii::Device& device,
                           VmaAllocator alloc,
                           rhi::DescriptorSetAllocator& descriptorSets,
                           const vk::DescriptorSetLayout& set0Layout,
-                          std::span<const rhi::DescriptorBinding> set0Bindings,
-                          uint32_t imageCount) {
+                          std::span<const rhi::DescriptorBinding> set0Bindings) {
     device_          = &device;
     descriptorSets_  = &descriptorSets;
     createFrameBuffers(alloc);
     createPerFrameSets(descriptorSets, set0Layout, set0Bindings);
     createCommandBuffers(graphicsPool);
-    createSyncObjects(imageCount);
 }
 
 void FrameResources::recreateSync(uint32_t newImageCount) {
-    // Mirrors the pre-split Renderer::recreateAfterResize / destroySyncObjects
-    // pair exactly: counter resets, everything but UBOs/sets/cmds rebuilt.
-    device_->waitIdle();
     frameCount_ = 0;
     presentComplete_.clear();
     presentWait_.clear();
@@ -69,6 +64,25 @@ void FrameResources::createFrameBuffers(VmaAllocator alloc) {
         slot.uploaded.clear();
         slot.uploaded.reserve(kMaxLights);
     }
+}
+
+void FrameResources::update(uint32_t frame, const FrameInput& input) {
+    if (!input.environment.valid()) throw std::invalid_argument("Invalid frame environment");
+    updateLights(frame, input.lights);
+    updateEnvironment(frame, input.environment);
+
+    UniformBufferObject ubo{
+        .view = input.camera.view,
+        .proj = input.camera.projection,
+        .camPos = glm::vec4(input.camera.position, 1.0f),
+        .featureMask = input.renderFeature,
+        .lightCount = static_cast<uint32_t>(input.lights.size()),
+        .environmentIntensity = input.environmentIntensity,
+        .environmentRotation = input.environmentRotation,
+        .debugView = static_cast<uint32_t>(input.debugView),
+    };
+    ubo.proj[1][1] *= -1;
+    std::memcpy(uniformBuffers_[frame].mappedData(), &ubo, sizeof(ubo));
 }
 
 void FrameResources::updateLights(uint32_t frame, std::span<const GpuLight> lights) {
@@ -108,6 +122,26 @@ void FrameResources::createSyncObjects(uint32_t imageCount) {
     }
 }
 
+void FrameResources::updateEnvironment(uint32_t frame, const EnvironmentView& environment) {
+    if (environments_[frame] == environment) return;
+    const auto set = perFrameSetHandles_[frame];
+    constexpr std::array bindings{1u, 4u, 5u, 6u};
+    const std::array views{environment.texture, environment.irradiance,
+                           environment.prefiltered, environment.brdfLut};
+    std::array<vk::DescriptorImageInfo, views.size()> images{};
+    std::array<vk::WriteDescriptorSet, views.size() + 1> writes{};
+    for (size_t i = 0; i < views.size(); ++i) {
+        images[i].setImageLayout(vk::ImageLayout::eShaderReadOnlyOptimal).setImageView(views[i]);
+        writes[i].setDstSet(set).setDstBinding(bindings[i])
+                 .setDescriptorType(vk::DescriptorType::eSampledImage).setImageInfo(images[i]);
+    }
+    const vk::DescriptorImageInfo sampler{environment.sampler};
+    writes.back().setDstSet(set).setDstBinding(2)
+                 .setDescriptorType(vk::DescriptorType::eSampler).setImageInfo(sampler);
+    device_->updateDescriptorSets(writes, {});
+    environments_[frame] = environment;
+}
+
 void FrameResources::createPerFrameSets(rhi::DescriptorSetAllocator& descriptorSets,
                                         const vk::DescriptorSetLayout& set0Layout,
                                         std::span<const rhi::DescriptorBinding> set0Bindings) {
@@ -115,19 +149,24 @@ void FrameResources::createPerFrameSets(rhi::DescriptorSetAllocator& descriptorS
 
     perFrameSetIds_.clear();
     perFrameSetHandles_.clear();
+    environments_ = {};
     perFrameSetIds_.reserve(allocated.size());
     perFrameSetHandles_.reserve(allocated.size());
     for (const auto& entry : allocated) {
-        const auto& slot = lightSlots_[perFrameSetIds_.size()];
+        const auto frame = perFrameSetIds_.size();
+        const auto& slot = lightSlots_[frame];
         perFrameSetIds_.emplace_back(entry.id);
         perFrameSetHandles_.emplace_back(entry.set);
 
-        // Binding 3 stays fixed for the lifetime of this slot, even with zero lights.
-        const vk::DescriptorBufferInfo info{slot.buffer.getHandle(), 0, kMaxLights * sizeof(GpuLight)};
-        vk::WriteDescriptorSet write{};
-        write.setDstSet(entry.set).setDstBinding(3)
-             .setDescriptorType(vk::DescriptorType::eStorageBuffer).setBufferInfo(info);
-        device_->updateDescriptorSets(write, {});
+        // The backing buffers stay fixed for the lifetime of this slot.
+        const vk::DescriptorBufferInfo ubo{uniformBuffers_[frame].getHandle(), 0, sizeof(UniformBufferObject)};
+        const vk::DescriptorBufferInfo lights{slot.buffer.getHandle(), 0, kMaxLights * sizeof(GpuLight)};
+        std::array<vk::WriteDescriptorSet, 2> writes{};
+        writes[0].setDstSet(entry.set).setDstBinding(0)
+                 .setDescriptorType(vk::DescriptorType::eUniformBuffer).setBufferInfo(ubo);
+        writes[1].setDstSet(entry.set).setDstBinding(3)
+                 .setDescriptorType(vk::DescriptorType::eStorageBuffer).setBufferInfo(lights);
+        device_->updateDescriptorSets(writes, {});
     }
 }
 

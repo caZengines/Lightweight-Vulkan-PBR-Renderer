@@ -84,6 +84,8 @@ class TextureGPU {
         TextureGPU(const TextureGPU&) = delete;
         TextureGPU& operator=(const TextureGPU&) = delete;
 
+        [[nodiscard]] const rhi::VmaImage& image() const noexcept { return vmaImage_; }
+        [[nodiscard]] const TextureDesc& desc() const noexcept { return desc_; }
         [[nodiscard]] vk::ImageView view() const noexcept { return *textureImageView_; }
         [[nodiscard]] vk::Format format() const noexcept { return desc_.format; }
         [[nodiscard]] uint32_t mipLevels() const noexcept { return desc_.mipLevels; }

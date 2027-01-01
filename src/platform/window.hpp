@@ -43,6 +43,11 @@ public:
     Window& operator=(const Window&) = delete;
 
     void setCursorMode(CursorMode mode);
+    [[nodiscard]] float contentScale() const;
+    // Chains the window callbacks. Shut the backend down before destroying the window.
+    void initImGuiPlatform();
+    void beginImGuiFrame();
+    void shutdownImGuiPlatform();
 
     void pollEvents();
     void waitEvents();

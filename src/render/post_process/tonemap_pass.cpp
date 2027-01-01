@@ -34,7 +34,7 @@ void TonemapPass::record(const PassContext& ctx) const {
     ctx.cmd.setScissor(0, vk::Rect2D(vk::Offset2D(0, 0), ctx.present.extent));
 
     const GraphicsPipeline& pipeline = *input_.pipeline;
-    ctx.cmd.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline.binding());
+    bindPipelineAndFrameSet(ctx, pipeline);
     ctx.cmd.bindDescriptorSets(vk::PipelineBindPoint::eGraphics,
                                pipeline.layout(),
                                3,

@@ -14,6 +14,9 @@ class CommandBuffer;
 
 namespace render {
 
+class UiOverlay;
+struct PassContext;
+
 // Frame-level command-buffer lifecycle and image layout transitions.
 // Depends on rhi::RhiFactory.
 class CommandRecorder final {
@@ -25,6 +28,7 @@ public:
                const PresentTarget& present);
 
     void prepareSceneForSampling(vk::raii::CommandBuffer& cmd, const SceneTarget& scene);
+    void drawOverlay(const PassContext& ctx, const UiOverlay& overlay);
 
     void end(vk::raii::CommandBuffer& cmd, const PresentTarget& present);
 

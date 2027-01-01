@@ -8,24 +8,17 @@
 
 #include <vulkan/vulkan_raii.hpp>
 
-#include "platform/window.hpp"
 #include "rhi/device/render_context.hpp"
 
 namespace rhi {
 
 Swapchain::Swapchain(RenderContext& rct,
                      const vk::raii::SurfaceKHR& surface,
-                     platform::Window& window,
+                     vk::Extent2D framebuffer,
                      const SwapchainSettings& settings)
-    : rct_(rct),
-      settings_(settings) {
-    createSwapChain(surface, window);
-    createImageViews();
-}
-
-void Swapchain::createSwapChain(const vk::raii::SurfaceKHR& surface, platform::Window& window) {
+    : rct_(rct) {
     const vk::SurfaceCapabilitiesKHR caps = rct_.physicalDevice.getSurfaceCapabilitiesKHR(*surface);
-    extent_                 = chooseExtent(caps, window);
+    extent_                 = chooseExtent(caps, framebuffer);
     const uint32_t minCount = chooseMinImageCount(caps);
 
     const auto availableFormats   = rct_.physicalDevice.getSurfaceFormatsKHR(*surface);
@@ -33,7 +26,7 @@ void Swapchain::createSwapChain(const vk::raii::SurfaceKHR& surface, platform::W
 
     const auto availablePresent   = rct_.physicalDevice.getSurfacePresentModesKHR(*surface);
     const vk::PresentModeKHR presentMode =
-        choosePresentMode(availablePresent, settings_.preferredPresentMode);
+        choosePresentMode(availablePresent, settings.preferredPresentMode);
 
     querySurfaceTimingCapabilities(surface);
 
@@ -58,13 +51,14 @@ void Swapchain::createSwapChain(const vk::raii::SurfaceKHR& surface, platform::W
     }
 
     swapChain_    = vk::raii::SwapchainKHR(rct_.device, ci);
-    Image_.images = swapChain_.getImages();
+    images_ = swapChain_.getImages();
+    createImageViews(rct_.device);
 }
 
 // Device features (VkPhysicalDevicePresentTimingFeaturesEXT) only say the
 // implementation *could* do present timing. Whether this particular
 // VkSurfaceKHR can is a separate question: on Windows the desktop compositor
-// may not cooperate even though the GPU does. 
+// may not cooperate even though the GPU does.
 void Swapchain::querySurfaceTimingCapabilities(const vk::raii::SurfaceKHR& surface) {
     vk::PhysicalDeviceSurfaceInfo2KHR surfaceInfo{};
     surfaceInfo.setSurface(*surface);
@@ -83,52 +77,27 @@ void Swapchain::querySurfaceTimingCapabilities(const vk::raii::SurfaceKHR& surfa
     timingCaps_.presentStageQueries          = caps.presentStageQueries;
 }
 
-vk::Extent2D Swapchain::chooseExtent(const Capabilities& caps, platform::Window& window) {
+vk::Extent2D Swapchain::chooseExtent(const Capabilities& caps, vk::Extent2D framebuffer) {
     if (caps.currentExtent.width != std::numeric_limits<uint32_t>::max()) {
         return caps.currentExtent;
     }
-    const int w = static_cast<int>(window.framebufferWidth());
-    const int h = static_cast<int>(window.framebufferHeight());
     return {
-        std::clamp<uint32_t>(static_cast<uint32_t>(w), caps.minImageExtent.width,
-                                  caps.maxImageExtent.width),
-        std::clamp<uint32_t>(static_cast<uint32_t>(h), caps.minImageExtent.height,
-                                  caps.maxImageExtent.height),
+        std::clamp(framebuffer.width, caps.minImageExtent.width, caps.maxImageExtent.width),
+        std::clamp(framebuffer.height, caps.minImageExtent.height, caps.maxImageExtent.height),
     };
 }
 
-void Swapchain::createImageViews() {
-    assert(Image_.views.empty());
-    Image_.views.reserve(Image_.images.size());
-    for (const auto image : Image_.images) {
+void Swapchain::createImageViews(const vk::raii::Device& device) {
+    assert(views_.empty());
+    views_.reserve(images_.size());
+    for (const auto image : images_) {
         vk::ImageViewCreateInfo viewInfo{};
         viewInfo.setImage(image)
                 .setFormat(surfaceFormat_.format)
                 .setViewType(vk::ImageViewType::e2D)
                 .setSubresourceRange({vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1});
-        Image_.views.emplace_back(rct_.device, viewInfo);
+        views_.emplace_back(device, viewInfo);
     }
-}
-
-void Swapchain::recreateSwapChain(const vk::raii::SurfaceKHR& surface, platform::Window& window) {
-    // Minimized-window parking loop.
-    int w = static_cast<int>(window.framebufferWidth());
-    int h = static_cast<int>(window.framebufferHeight());
-    while (w == 0 && h == 0) {
-        window.waitEvents();
-        w = static_cast<int>(window.framebufferWidth());
-        h = static_cast<int>(window.framebufferHeight());
-    }
-
-    rct_.device.waitIdle();
-    cleanupSwapChain();
-    createSwapChain(surface, window);
-    createImageViews();
-}
-
-void Swapchain::cleanupSwapChain() {
-    Image_.views.clear();
-    swapChain_ = nullptr;
 }
 
 uint32_t Swapchain::chooseMinImageCount(const Capabilities& caps) {

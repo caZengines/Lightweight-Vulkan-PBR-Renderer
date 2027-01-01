@@ -1,4 +1,5 @@
 #include "render/pass/command_recorder.hpp"
+#include "render/pass/ui_overlay.hpp"
 
 #include "rhi/device/rhi_factory.hpp"
 #include <vulkan/vulkan_raii.hpp>
@@ -74,6 +75,27 @@ void CommandRecorder::prepareSceneForSampling(vk::raii::CommandBuffer& cmd, cons
                           vk::PipelineStageFlagBits2::eColorAttachmentOutput,
                           vk::PipelineStageFlagBits2::eFragmentShader,
                           vk::ImageAspectFlagBits::eColor);
+}
+
+void CommandRecorder::drawOverlay(const PassContext& ctx, const UiOverlay& overlay) {
+    if (!overlay.hasContent()) return;
+
+    // The load and alpha blend consume the preceding tone map store.
+    constexpr auto layout = vk::ImageLayout::eColorAttachmentOptimal;
+    constexpr auto stage = vk::PipelineStageFlagBits2::eColorAttachmentOutput;
+    constexpr auto write = vk::AccessFlagBits2::eColorAttachmentWrite;
+    factory_.imageBarrier(ctx.cmd, ctx.present.image, layout, layout, write,
+                          write | vk::AccessFlagBits2::eColorAttachmentRead,
+                          stage, stage, vk::ImageAspectFlagBits::eColor);
+
+    vk::RenderingAttachmentInfo color;
+    color.setImageView(ctx.present.view).setImageLayout(layout)
+         .setLoadOp(vk::AttachmentLoadOp::eLoad).setStoreOp(vk::AttachmentStoreOp::eStore);
+    vk::RenderingInfo info;
+    info.setRenderArea(vk::Rect2D({}, ctx.present.extent)).setLayerCount(1).setColorAttachments(color);
+    ctx.cmd.beginRendering(info);
+    overlay.record(ctx);
+    ctx.cmd.endRendering();
 }
 
 void CommandRecorder::end(vk::raii::CommandBuffer& cmd, const PresentTarget& present) {

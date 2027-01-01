@@ -20,7 +20,7 @@ void CameraController::setWindow(platform::Window& window) {
 
 // Navigation mode is derived per frame from the ActionContext. The action layer guarantees gesture mutual exclusion and
 // gates the roam movement bindings
-void CameraController::update(const ActionContext& actions, const platform::Input& input, float deltaTime) {
+void CameraController::update(const ActionContext& actions, const platform::Input& input, float deltaTime, InputGate gate) {
     scene::Camera& camera = cameras_.active();
 
     if (actions.isActive(Action::toggleCameraControlMode)) {
@@ -45,7 +45,7 @@ void CameraController::update(const ActionContext& actions, const platform::Inpu
         }
         // Wheel zoom stays available during pan/orbit drags.
         const double scroll = input.scrollDelta();
-        if (scroll != 0.0) camera.zoom(scroll);
+        if (gate.mouse && scroll != 0.0) camera.zoom(scroll);
     }
 
     // Cursor capture switches on gesture edges only.

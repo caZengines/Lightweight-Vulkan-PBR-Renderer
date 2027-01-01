@@ -3,15 +3,15 @@
 #include "app/action_context.hpp"
 #include "app/config.hpp"
 #include "app/demo_scene.hpp"
-#include "config.hpp"
+#include "app/runtime.hpp"
 #include "platform/input.hpp"
 #include "platform/log.hpp"
+#include "render/compute/ibl.hpp"
 #include "render/frame/frame_input.hpp"
 #include "render/material/material_registry.hpp"
 #include "resource/gpu/sampler.hpp"
 #include "rhi/memory/vma_allocator.hpp"
 #include "rhi/device/vulkan_device.hpp"
-#include "runtime.hpp"
 #include "scene/camera_manager.hpp"
 #include "scene/scene.hpp"
 #include <memory>
@@ -20,12 +20,12 @@ namespace platform {
 class Window;
 }
 
+namespace ui { class ImGuiOverlay; }
+
 namespace rhi {
 class CommandPool;
-class Surface;
 class DebugMessenger;
 class RhiFactory;
-class DescriptorSetAllocator;
 } // namespace rhi
 
 namespace resource {
@@ -38,6 +38,7 @@ class ShaderLibrary;
 namespace render {
 class DescriptorSetLayoutLibrary;
 class Renderer;
+class RendererDescriptors;
 } // namespace render
 
 namespace app {
@@ -50,7 +51,7 @@ namespace app {
 // every member that transitively holds GPU resources — VMA allocations
 // (scene_ → InstanceBuffer → VmaBuffer) or descriptor sets (materials' Set-1,
 // the renderer's per-frame Set-0) — must stay declared AFTER the owners they
-// depend on (vulkanDevice_/vmaContext_ and, now, descriptorSetAllocator_).
+// depend on (vulkanDevice_/vmaContext_ and, now, rendererDescriptors_).
 // Declaring a GPU-resource holder above them means the allocator dies first and
 // VMA asserts with "Some allocations were not freed before destruction" at exit.
 class App final {
@@ -71,11 +72,12 @@ private:
     void initEnvironment();
     void initRender();      // descriptor layout/pool, material sets, renderer
 
-    render::FrameInput makeFrameInput() const ;
+    [[nodiscard]] render::FrameInput makeFrameInput(vk::Extent2D extent) const;
 
     // --- configuration, window & input (Layer 1) ---
     Config                            config_{};
     platform::Input                   input_{};
+    vk::Extent2D                      framebuffer_{};
     std::unique_ptr<platform::Window> window_;
     platform::FileLog                 fileLog{config_.logPath, /*truncate=*/true};
 
@@ -89,7 +91,7 @@ private:
     rhi::VulkanDevice                           vulkanDevice_{};
     std::unique_ptr<rhi::VmaContext>            vmaContext_;
     std::unique_ptr<rhi::DebugMessenger>        debugMessenger_;
-    std::unique_ptr<rhi::Surface>               surface_;
+    vk::raii::SurfaceKHR                       surface_ = nullptr;
     std::unique_ptr<rhi::RhiFactory>            rhiFactory_;
     std::unique_ptr<rhi::CommandPool>           graphicsCommandPool_;
     std::unique_ptr<rhi::CommandPool>           transientCommandPool_;
@@ -108,14 +110,10 @@ private:
     // every descriptor set and pipeline layout that references them.
     std::unique_ptr<render::DescriptorSetLayoutLibrary> setLayoutLibrary_;
     
-    // The descriptor pool lives in rhi but is owned here: it must outlive both
-    // the material sets (referenced by Material) and the renderer's per-frame
-    // sets.  Declaration order below is what guarantees that.
-    std::unique_ptr<rhi::DescriptorSetAllocator> descriptorSetAllocator_;
+    render::IblMaps iblMaps_;
 
-    // Owns every Material and its stable id. Declared before scene_ so the
-    // materials outlive the SceneObjects that point at them, and after
-    // descriptorSetAllocator_ so the Set-1 handles they name stay valid.
+    // The pool outlives the material and per-frame sets allocated from it.
+    std::unique_ptr<render::RendererDescriptors> rendererDescriptors_;
     render::MaterialRegistry                    materialRegistry_;
 
     // --- scene data (filled by DemoScene) ---
@@ -124,6 +122,7 @@ private:
     // --- content & frame orchestration (after the pool, per the rule above) ---
     DemoScene                                    demoScene_{config_, scene_};
     std::unique_ptr<render::Renderer>            renderer_;
+    std::unique_ptr<ui::ImGuiOverlay>            imgui_;
 };
 
 }  // namespace app

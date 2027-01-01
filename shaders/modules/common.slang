@@ -10,5 +10,12 @@ public static const float INV_EPSILON = 1e6;
 public static const uint kMatFlagAlphaMask = 1u << 0;
 public static const uint kMatFlagClearcoat = 1u << 1;
 
-// Render Featrue
+// Matches render::RenderFeature.
 public static const uint32_t FEATURE_CLEARCOAT = 1u << 0;
+public static const uint32_t FEATURE_BASE_COLOR = 1u << 1;
+public static const uint32_t FEATURE_NORMAL = 1u << 2;
+public static const uint32_t FEATURE_METALLIC_ROUGHNESS = 1u << 3;
+public static const uint32_t FEATURE_OCCLUSION = 1u << 4;
+public static const uint32_t FEATURE_EMISSION = 1u << 5;
+public static const uint32_t FEATURE_IBL = 1u << 6;
+public static const uint32_t FEATURE_DIRECT_LIGHT = 1u << 7;

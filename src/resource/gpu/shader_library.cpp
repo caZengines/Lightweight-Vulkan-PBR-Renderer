@@ -10,20 +10,23 @@
 #include "shader_library.hpp"
 
 namespace resource {
-namespace {
 
-std::vector<uint8_t> readSpirv(const std::string& absolutePath) {
+std::vector<uint32_t> readSpirv(const std::string& absolutePath) {
     std::ifstream file(absolutePath, std::ios::ate | std::ios::binary);
     if (!file.is_open()) {
         throw std::runtime_error("failed to open shader file: " + absolutePath);
     }
-    const auto size = static_cast<std::size_t>(file.tellg());
-    std::vector<uint8_t> code(size);
+    const std::streamoff size = file.tellg();
+    if (size <= 0 || size % sizeof(uint32_t) != 0)
+        throw std::runtime_error("invalid SPIR-V size: " + absolutePath);
+    std::vector<uint32_t> code(size / sizeof(uint32_t));
     file.seekg(0);
-    file.read(reinterpret_cast<char*>(code.data()), static_cast<std::streamsize>(size));
+    if (!file.read(reinterpret_cast<char*>(code.data()), size))
+        throw std::runtime_error("failed to read shader file: " + absolutePath);
     return code;
 }
 
+namespace {
 const char* stageName(vk::ShaderStageFlagBits stage) {
     switch (stage) {
         case vk::ShaderStageFlagBits::eVertex:   return "vertex";
@@ -57,7 +60,7 @@ const ShaderLibrary::Module& ShaderLibrary::entry(std::string_view spirvPath) co
         return it->second;
     }
 
-    const std::vector<uint8_t> code = readSpirv(key);
+    const auto code = readSpirv(key);
 
     const spv_reflect::ShaderModule reflect(code);
     if (reflect.GetResult() != SPV_REFLECT_RESULT_SUCCESS) {
@@ -147,7 +150,7 @@ const ShaderLibrary::Module& ShaderLibrary::entry(std::string_view spirvPath) co
     }
 
     vk::ShaderModuleCreateInfo ci{};
-    ci.setCodeSize(code.size()).setPCode(reinterpret_cast<const uint32_t*>(code.data()));
+    ci.setCode(code);
 
     Module newModule{
         .module       = vk::raii::ShaderModule(device_, ci),

@@ -4,7 +4,6 @@
 #include "platform/log.hpp"
 #include "platform/window.hpp"
 
-#include <GLFW/glfw3.h>
 #include <chrono>
 #include <string>
 
@@ -24,8 +23,8 @@ void GameLoop::run() {
 
         if (onUpdate_) onUpdate_(deltaTime);
         // Clear only after the update consumed this frame's events: events
-        // dispatched later by Window::waitEvents (swapchain rebuild while
-        // minimized) must survive until the next update.
+        // dispatched by Window::waitEvents while minimized must survive until
+        // the next update.
         input_.clearFrameEvents();
         if (onFrame_ && !onFrame_()) continue;  // frame skipped (swapchain rebuild)
     }

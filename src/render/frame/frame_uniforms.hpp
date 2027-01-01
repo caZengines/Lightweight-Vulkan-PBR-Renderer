@@ -14,10 +14,14 @@ struct UniformBufferObject {
     alignas(16) glm::vec4 camPos;
     alignas(16) uint32_t  featureMask{0};
     uint32_t lightCount{0};
+    float environmentIntensity = 1.0f;
+    float environmentRotation = 0.0f;
+    uint32_t debugView = 0;
 };
 static_assert(offsetof(UniformBufferObject, lightCount) == 148);
 
-static_assert(sizeof(UniformBufferObject) == 160, "UBO layout drifted from the slang shader");
+static_assert(offsetof(UniformBufferObject, debugView) == 160);
+static_assert(sizeof(UniformBufferObject) == 176, "UBO layout drifted from the slang shader");
 
 
 

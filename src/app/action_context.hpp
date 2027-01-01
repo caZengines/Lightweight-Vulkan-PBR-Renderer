@@ -7,6 +7,11 @@
 
 namespace app {
 
+struct InputGate {
+    bool keyboard = true;
+    bool mouse = true;
+};
+
 enum class Action : uint32_t {
     None = 0,
     OrbitalRotation,
@@ -69,7 +74,7 @@ class ActionContext {
                     Trigger trigger, Mode mode, int param = 0);
 
         // update interface, call per frame
-        void update(const platform::Input& input);
+        void update(const platform::Input& input, InputGate gate = {});
 
         [[nodiscard]]bool isActive(Action action) const;
         [[nodiscard]]bool onActivated(Action action) const;

@@ -1,17 +1,15 @@
 #include "app/runtime.hpp"
 #include "app/action_context.hpp"
-#include "runtime.hpp"
 #include <cstdint>
 
 namespace app {
 
 void Runtime::update(ActionContext& actions, float dt) {
     if(actions.onActivated(Action::toggleSkybox)) {
-        bool visible = settings_.skybox.visible;
-        settings_.skybox.visible = visible ? false : true;
+        settings_.skybox.visible = !settings_.skybox.visible;
     }
     if(actions.onActivated(Action::toggleClearcoat)) {
-        settings_.renderFeature ^= static_cast<uint32_t>(RenderFeature::clearcoat);
+        settings_.renderFeature ^= render::bit(render::RenderFeature::clearcoat);
     }
 }
 

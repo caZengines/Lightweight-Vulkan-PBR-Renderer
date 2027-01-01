@@ -62,7 +62,8 @@ public:
                       vk::PipelineStageFlags2 srcStage,
                       vk::PipelineStageFlags2 dstStage,
                       vk::ImageAspectFlags aspect,
-                      uint32_t layerCount = 1) const;
+                      uint32_t layerCount = 1,
+                      uint32_t baseMip = 0, uint32_t mipCount = 1) const;
 
     void bufferBarrier(vk::raii::CommandBuffer& cmd,
                        vk::Buffer buffer,

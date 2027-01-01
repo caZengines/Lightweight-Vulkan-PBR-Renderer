@@ -23,8 +23,8 @@ namespace resource {
 class AssetRegistry;
 class ResourceRegistry;
 
-// Both images are borrowed. Finish all GPU work and leave all six RGBA16F
-// layers shader-readable before returning.
+// Both images are borrowed. Leave the six base faces in General after
+// compute writes. The registry builds the remaining mips before publication.
 using PanoramaConverter = std::function<void(const TextureGPU& panorama,
                                              const rhi::VmaImage& cube, uint32_t faceSize)>;
 
@@ -73,6 +73,9 @@ class ResourceRegistry {
         uint32_t createTextureGPU(const ImageData& image, const TextureDesc& desc);
 
         uint32_t createEnvironment(const ImageData& panorama, const PanoramaConverter& convert);
+
+        // Caller owns the target and must initialize its contents and layout.
+        [[nodiscard]] std::unique_ptr<TextureGPU> createStorageTexture(const TextureDesc& desc) const;
 
         // --- Lookups (handle must be valid) ---
         const MeshGPU&    mesh(const AssetHandle& handle) const;

@@ -10,7 +10,7 @@
 
 #include "rhi/descriptor/descriptor_set_allocator.hpp"
 #include "rhi/memory/vma_allocator.hpp"
-#include "render/frame/gpu_light.hpp"
+#include "render/frame/frame_input.hpp"
 
 namespace rhi {
 class CommandPool;
@@ -30,24 +30,19 @@ public:
     FrameResources() = default;
     ~FrameResources();
 
-    // imageCount = current swapchain image count (present-wait semaphores are
-    // per-image).  set0Layout/set0Bindings describe the hand-made set 0; the sets
-    // themselves come from the app-owned allocator, which must outlive this
-    // object (the destructor returns the ids to it).
+    // The descriptor allocator must outlive these per-slot allocations.
     void init(vk::raii::Device& device,
               rhi::CommandPool& graphicsPool,
               VmaAllocator alloc,
               rhi::DescriptorSetAllocator& descriptorSets,
               const vk::DescriptorSetLayout& set0Layout,
-              std::span<const rhi::DescriptorBinding> set0Bindings,
-              uint32_t imageCount);
+              std::span<const rhi::DescriptorBinding> set0Bindings);
 
-    // Swapchain rebuilt: re-create sync objects against the new image count.
-    // Uniform buffers / descriptor sets / command buffers survive untouched.
+    // Requires an idle device. Present-wait semaphores are indexed by image.
     void recreateSync(uint32_t newImageCount);
 
-    // Only call after the slot fence signals. Empty lists use the UBO count alone.
-    void updateLights(uint32_t frame, std::span<const GpuLight> lights);
+    // Only update a slot after its fence signals.
+    void update(uint32_t frame, const FrameInput& input);
 
     [[nodiscard]] vk::raii::CommandBuffer& commandBuffer(uint32_t frame) { return commandBuffers_[frame]; }
     [[nodiscard]] const vk::raii::Fence&     inFlightFence(uint32_t frame) const { return inFlightFences_[frame]; }
@@ -55,14 +50,14 @@ public:
     [[nodiscard]] const vk::raii::Semaphore& presentWait(uint32_t imageIndex) const { return presentWait_[imageIndex]; }
     [[nodiscard]] const vk::raii::Semaphore& renderTimeline() const { return renderTimeline_; }
 
-    [[nodiscard]] rhi::VmaBuffer& uniformBuffer(uint32_t frame) { return uniformBuffers_[frame]; }
-    [[nodiscard]] const std::vector<vk::DescriptorSet>& descriptorSetHandles() const { return perFrameSetHandles_; }
+    [[nodiscard]] vk::DescriptorSet descriptorSet(uint32_t frame) const { return perFrameSetHandles_[frame]; }
 
-    // Monotonic timeline payload; resets on sync recreation (same behavior as
-    // the pre-split Renderer, which zeroed frameCount on rebuild).
+    // Monotonic within one swapchain generation.
     [[nodiscard]] uint64_t nextSignalValue() { return ++frameCount_; }
 
 private:
+    void updateEnvironment(uint32_t frame, const EnvironmentView& environment);
+    void updateLights(uint32_t frame, std::span<const GpuLight> lights);
     void createFrameBuffers(VmaAllocator alloc);
     void createCommandBuffers(rhi::CommandPool& graphicsPool);
     void createSyncObjects(uint32_t imageCount);
@@ -78,6 +73,7 @@ private:
         rhi::VmaBuffer buffer;
         std::vector<GpuLight> uploaded;
     };
+    std::array<EnvironmentView, kMaxFramesInFlight> environments_{};
     std::array<LightSlot, kMaxFramesInFlight> lightSlots_{};
     std::vector<rhi::DescriptorSetId>     perFrameSetIds_;
     std::vector<vk::DescriptorSet>        perFrameSetHandles_;

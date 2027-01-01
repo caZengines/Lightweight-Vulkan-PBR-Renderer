@@ -39,6 +39,12 @@ file(GLOB_RECURSE SRC_LIST
 add_executable(
     main
     ${SRC_LIST}
+    ${IMGUI_DIR}/imgui.cpp
+    ${IMGUI_DIR}/imgui_draw.cpp
+    ${IMGUI_DIR}/imgui_tables.cpp
+    ${IMGUI_DIR}/imgui_widgets.cpp
+    ${IMGUI_DIR}/backends/imgui_impl_glfw.cpp
+    ${IMGUI_DIR}/backends/imgui_impl_vulkan.cpp
     src/scene/primitive_batching.cpp
     src/scene/primitive_batching.hpp
 )
@@ -73,7 +79,9 @@ endfunction()
 add_slang_shaders(CompileRasterShaders  shaders/raster/shader.slang    shaders/raster/slang.spv)
 add_slang_shaders(CompileSkyboxShaders  shaders/scene/skybox.slang     shaders/scene/skybox.spv)
 add_slang_shaders(CompileComputeShaders shaders/compute/compute.slang  shaders/compute/compute.spv)
+add_slang_shaders(CompileIblShaders     shaders/compute/ibl.slang      shaders/compute/ibl.spv)
 add_slang_shaders(CompileTonemapShaders shaders/post_process/tonemap.slang shaders/post_process/tonemap.spv)
+add_slang_shaders(CompileUiShaders shaders/ui/overlay.slang shaders/ui/overlay.spv)
 
 target_compile_definitions(main 
     PUBLIC SPIRV_REFLECT_USE_SYSTEM_SPIRV_H

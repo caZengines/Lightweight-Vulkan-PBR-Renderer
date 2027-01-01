@@ -68,7 +68,7 @@ bool ActionContext::anyGestureActive() const {
     return std::ranges::any_of(gestureActive_, [](bool v) { return v; });
 }
 
-void ActionContext::update(const platform::Input& input) {
+void ActionContext::update(const platform::Input& input, InputGate gate) {
     if(rawMatch_.size() != bindings_.size()) {
         rawMatch_.assign(bindings_.size(), false);
         prevMatch_.assign(bindings_.size(), false);
@@ -89,14 +89,14 @@ void ActionContext::update(const platform::Input& input) {
         const auto button = static_cast<platform::MouseButton>(b);
         const bool down = input.isDown(button);
         if(gestureActive_[b]) {
-            if(!down) {
+            if(!down || !gate.mouse) {
                 deactivated_[static_cast<size_t>(gestureAction_[b])] = true;
                 level_[static_cast<size_t>(gestureAction_[b])] = false;
                 gestureActive_[b] = false;
                 gestureAction_[b] = Action::None;
             }
         }
-        else if(down && !prevButtonDown_[b] && !anyGestureActive()) {
+        else if(gate.mouse && down && !prevButtonDown_[b] && !anyGestureActive()) {
             for(size_t i = 0; i < bindings_.size(); ++i) {
                 const auto src = std::get_if<platform::MouseButton>(&bindings_[i].source);
                 if(src && *src == button && rawMatch_[i]) {
@@ -109,6 +109,7 @@ void ActionContext::update(const platform::Input& input) {
                 }
             }
         }
+        // A drag started over the panel cannot become a camera gesture mid-drag.
         prevButtonDown_[b] = down;
     }
     const bool gestureActive = anyGestureActive();
@@ -121,7 +122,7 @@ void ActionContext::update(const platform::Input& input) {
             b.mode == Mode::Walk
                 ? level_[static_cast<size_t>(Action::toggleCameraControlMode)]
                 : !gestureActive;
-        const bool gated = rawMatch_[i] && modeAllows;
+        const bool gated = gate.keyboard && rawMatch_[i] && modeAllows;
 
         const auto idx = static_cast<size_t>(b.action);
         if (b.trigger == Trigger::OneShot) {
@@ -130,7 +131,7 @@ void ActionContext::update(const platform::Input& input) {
             // must not require prevMatch_ to be false; the level path still
             // catches presses whose event was missed.
             const platform::Key key = std::get<platform::Key>(b.source);
-            const bool eventPress = input.wasKeyPressed(key) &&
+            const bool eventPress = gate.keyboard && input.wasKeyPressed(key) &&
                                     areModifiersDown(b.mods, input) && modeAllows;
             if (eventPress || (gated && !prevMatch_[i])) {
                 activated_[idx] = true;

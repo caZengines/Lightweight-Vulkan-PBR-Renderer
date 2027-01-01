@@ -3,20 +3,11 @@
 #include <cstdint>
 #include <vector>
 
-
-#include <vulkan/vulkan_raii.hpp>
-
-
-namespace platform {
-class Window;
-}  // namespace platform
-
-struct RenderContext;
+#include "rhi/device/render_context.hpp"
 
 namespace rhi {
 
-// What the *surface* (not just the physical device) can actually do with
-
+// Surface support may differ from the device feature flags.
 struct SurfaceTimingCapabilities {
     bool                       queried                      = false;
     bool                       presentTimingSupported       = false;
@@ -37,22 +28,15 @@ class Swapchain final {
 public:
     explicit Swapchain(RenderContext& rct,
                        const vk::raii::SurfaceKHR& surface,
-                       platform::Window& window,
+                       vk::Extent2D framebuffer,
                        const SwapchainSettings& settings);
 
-    void recreateSwapChain(const vk::raii::SurfaceKHR& surface, platform::Window& window);
-    void cleanupSwapChain();
-
-    ~Swapchain() = default;
-
-    struct Images {
-        std::vector<vk::Image>           images;
-        std::vector<vk::raii::ImageView> views;
-    } Image_;
-
+    [[nodiscard]] uint32_t imageCount() const noexcept { return static_cast<uint32_t>(images_.size()); }
+    [[nodiscard]] vk::Image image(uint32_t index) const { return images_.at(index); }
+    [[nodiscard]] vk::ImageView view(uint32_t index) const { return *views_.at(index); }
     [[nodiscard]] vk::Extent2D              getExtent()        const { return extent_; }
     [[nodiscard]] vk::SurfaceFormatKHR      getSurfaceFormat() const { return surfaceFormat_; }
-    [[nodiscard]] vk::raii::SwapchainKHR&   swapChain()              { return swapChain_; }
+    [[nodiscard]] const vk::raii::SwapchainKHR& swapChain() const { return swapChain_; }
 
     // Present-timing capabilities of the surface this swapchain was built on.
     // Queried once per swapchain creation.
@@ -63,24 +47,25 @@ public:
 private:
     using Capabilities = vk::SurfaceCapabilitiesKHR;
 
-    static vk::Extent2D         chooseExtent(const Capabilities&, platform::Window&);
+    static vk::Extent2D         chooseExtent(const Capabilities&, vk::Extent2D);
     static uint32_t             chooseMinImageCount(const Capabilities&);
     static vk::SurfaceFormatKHR chooseFormat(const std::vector<vk::SurfaceFormatKHR>&);
     static vk::PresentModeKHR   choosePresentMode(std::vector<vk::PresentModeKHR> const& available,
                                                vk::PresentModeKHR preferred);
 
-    void createSwapChain(const vk::raii::SurfaceKHR& surface, platform::Window& window);
     void querySurfaceTimingCapabilities(const vk::raii::SurfaceKHR& surface);
-    void createImageViews();
+    void createImageViews(const vk::raii::Device& device);
 
-    RenderContext&          rct_;
-    SwapchainSettings       settings_;
-
+    RenderContext rct_;
     vk::raii::SwapchainKHR  swapChain_     = nullptr;
     vk::SurfaceFormatKHR    surfaceFormat_{};
     vk::Extent2D            extent_{};
 
     SurfaceTimingCapabilities timingCaps_{};
+
+    // Destroy the views before their swapchain.
+    std::vector<vk::Image> images_;
+    std::vector<vk::raii::ImageView> views_;
 };
 
 }  // namespace rhi

@@ -31,10 +31,9 @@ class VulkanDevice {
 
         vk::raii::Queue             graphicsQueue  = nullptr;
         vk::raii::Queue             transferQueue  = nullptr;
-        vk::SampleCountFlagBits     msaaSamples    = vk::SampleCountFlagBits::e1;
 
-        RenderContext renderContext() {
-            return { physicalDevice, device, msaaSamples };
+        [[nodiscard]] RenderContext renderContext() noexcept {
+            return { physicalDevice, device };
         }
 
     private:
@@ -44,7 +43,6 @@ class VulkanDevice {
         bool isDeviceSuitable(vk::raii::PhysicalDevice const &physicalDevice);
         //void checkFeatureSupport();
         void createLogicalDevice();
-        void setSampleCount();
 
         std::vector<const char*> GetRequiredExtension();
 };

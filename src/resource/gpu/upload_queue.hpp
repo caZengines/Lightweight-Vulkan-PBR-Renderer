@@ -38,6 +38,9 @@ class UploadQueue {
         // ShaderReadOnly. One single-time submit per stage.
         void uploadImage(const TextureUpload& upload, const TextureDesc& desc, rhi::VmaImage& image);
 
+        // Mip 0 was written by compute in General. All other levels are undefined.
+        void finishComputedImage(const rhi::VmaImage& image, const TextureDesc& desc);
+
         [[nodiscard]] VmaAllocator allocator() const noexcept { return allocator_; }
 
         rhi::CommandPool& pool() { return pool_; }
@@ -48,9 +51,8 @@ class UploadQueue {
         VmaAllocator allocator_;
 
         // Blit-based mip chain generation covering every array layer.
-        void generateMipmaps(rhi::VmaImage& image, vk::Format format, vk::Filter filter,
-                             uint32_t width, uint32_t height, uint32_t mipLevels,
-                             uint32_t layerCount);
+        void generateMipmaps(const rhi::VmaImage& image, const TextureDesc& desc,
+                             bool computedBase);
 };
 
 }  // namespace resource

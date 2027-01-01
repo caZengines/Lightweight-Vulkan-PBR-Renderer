@@ -8,10 +8,8 @@
 
 namespace scene {
 
-// Owns every camera and tracks which one renders. the app layer
-// drives it (hotkeys), the renderer reads active() once per frame. The deque
-// keeps references stable across add(), so nothing else needs re-wiring when
-// a camera is created at runtime.
+// Owns the cameras. App snapshots the active camera into each frame input.
+// Adding or removing cameras may invalidate references returned by active().
 class CameraManager {
 public:
     CameraManager() = default;   // starts with one default camera

@@ -2,6 +2,7 @@
 
 #define GLFW_INCLUDE_VULKAN
 #include <GLFW/glfw3.h>
+#include <imgui_impl_glfw.h>
 
 #include <stdexcept>
 
@@ -43,6 +44,25 @@ void Window::registerCallBack(GLFWwindow *window) {
 
 void Window::pollEvents() {
     glfwPollEvents();
+}
+
+float Window::contentScale() const {
+    float x = 1.0f;
+    glfwGetWindowContentScale(window_, &x, nullptr);
+    return x;
+}
+
+void Window::initImGuiPlatform() {
+    if (!ImGui_ImplGlfw_InitForVulkan(window_, true))
+        throw std::runtime_error("failed to initialize ImGui window backend");
+}
+
+void Window::beginImGuiFrame() {
+    ImGui_ImplGlfw_NewFrame();
+}
+
+void Window::shutdownImGuiPlatform() {
+    ImGui_ImplGlfw_Shutdown();
 }
 
 void Window::waitEvents() {

@@ -1,18 +1,9 @@
+import cube_direction;
+
 // Equirectangular panorama -> Vulkan cube layers (+X, -X, +Y, -Y, +Z, -Z).
 [[vk::binding(0, 1)]] Texture2D<float4> panorama;
 [[vk::binding(1, 1)]] SamplerState panoramaSampler;
 [[vk::binding(2, 1)]] [vk::image_format("rgba16f")] RWTexture2DArray<float4> cubeFaces;
-
-float3 faceDirection(uint face, float2 p) {
-    switch (face) {
-        case 0: return float3( 1,   -p.y, -p.x);
-        case 1: return float3(-1,   -p.y,  p.x);
-        case 2: return float3( p.x,  1,    p.y);
-        case 3: return float3( p.x, -1,   -p.y);
-        case 4: return float3( p.x, -p.y,  1);
-        default:return float3(-p.x, -p.y, -1);
-    }
-}
 
 [shader("compute")]
 [numthreads(8, 8, 1)]

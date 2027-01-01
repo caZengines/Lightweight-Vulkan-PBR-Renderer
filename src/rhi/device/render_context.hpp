@@ -3,11 +3,8 @@
 
 #include <vulkan/vulkan_raii.hpp>
 
-// note render_context.hpp keeps a COPY-by-value of msaaSamples — see
-// Renderer::Dependencies for how settings now flow.
-
+// Borrowed device handles. The owning VulkanDevice must outlive every copy.
 struct RenderContext {
     vk::raii::PhysicalDevice& physicalDevice;
     vk::raii::Device&         device;
-    vk::SampleCountFlagBits  msaaSamples;
 };

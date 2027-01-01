@@ -2,6 +2,7 @@
 import common;
 import brdf;
 import lights;
+import ibl_lighting;
 import frames_uniforms;
 import material_common;
 import material_extension;
@@ -57,15 +58,8 @@ VertexOutput vertMain(VertexInput Input, InstanceData instance) {
     return Output;
 }
 
-float3 EnvBRDFApprox(float3 f0, float roughness, float NdotV) {
-    const float4 c0 = float4(-1, -0.0275, -0.572, 0.022);
-    const float4 c1 = float4(1, 0.0425, 1.04, -0.04);
-    float4 r = roughness * c0 + c1;
-
-    float a004 = min(r.x * r.x, exp2(-9.28 * NdotV)) * r.x + r.y;
-    float2 AB = float2(-1.04, 1.04) * a004 + r.zw;
-
-    return f0 * AB.x + AB.y;
+bool enabled(uint mask) {
+    return (ubo.featureMask & mask) != 0u;
 }
 
 [shader("fragment")]
@@ -76,11 +70,14 @@ float4 fragMain(VertexOutput inVert) : SV_Target {
     float2 baseColorUv = applyTextureTransform(
         kBaseColorSlot, selectUv(kBaseColorUvSet, inVert.UV0, inVert.UV1));
     baseColor = maps[kBaseColorSlot].Sample(samplers[kBaseColorSlot], baseColorUv) * material.baseColorFactor;
+    // Preserve texture alpha when isolating the color contribution.
+    if (!enabled(FEATURE_BASE_COLOR)) baseColor.rgb = material.baseColorFactor.rgb;
 
     // Sample metallic-roughness texture (metallic=B channel, roughness=G channel)
     float2 metallicRoughnessUv = applyTextureTransform(
         kMetallicRoughnessSlot, selectUv(kMetallicRoughnessUvSet, inVert.UV0, inVert.UV1));
     float2 metallicRoughness = maps[kMetallicRoughnessSlot].Sample(samplers[kMetallicRoughnessSlot], metallicRoughnessUv).bg;
+    if (!enabled(FEATURE_METALLIC_ROUGHNESS)) metallicRoughness = float2(1.0);
     float metallic = metallicRoughness.x * material.metallicFactor;
     float roughness = metallicRoughness.y * material.roughnessFactor;
 
@@ -88,7 +85,7 @@ float4 fragMain(VertexOutput inVert) : SV_Target {
     float2 occlusionUv = applyTextureTransform(
         kOcclusionSlot, selectUv(kOcclusionUvSet, inVert.UV0, inVert.UV1));
     float ao = maps[kOcclusionSlot].Sample(samplers[kOcclusionSlot], occlusionUv).r;
-    ao = lerp(1.0, ao, material.occlusionStrength);
+    ao = enabled(FEATURE_OCCLUSION) ? lerp(1.0, ao, material.occlusionStrength) : 1.0;
     // Sample emissive texture for self-illuminating materials
     float2 emissiveUv = applyTextureTransform(
         kEmissiveSlot, selectUv(kEmissiveUvSet, inVert.UV0, inVert.UV1));
@@ -114,26 +111,37 @@ float4 fragMain(VertexOutput inVert) : SV_Target {
         N * tn.z
     );
 
+    if (!enabled(FEATURE_NORMAL)) N_w = N;
+    float3 emission = enabled(FEATURE_EMISSION) ? emissive * material.emissiveFactor.rgb : float3(0.0);
+
+    // Material channels include the glTF factors and active overrides (render::DebugView).
+    switch (ubo.debugView) {
+        case 1: return baseColor;
+        case 2: return float4(N_w * 0.5 + 0.5, baseColor.a);
+        case 3: return float4(float3(metallic), baseColor.a);
+        case 4: return float4(float3(roughness), baseColor.a);
+        case 5: return float4(float3(ao), baseColor.a);
+        case 6: return float4(emission, baseColor.a);
+    }
+
     // === PBR MATERIAL SETUP ===
     // Non-metals: low reflectance (~0.04), Metals: colored reflectance from base color
     float3 f0 = float3(0.04, 0.04, 0.04);
     f0 = lerp(f0, baseColor.rgb, metallic);
 
     float3 worldViewDir = ubo.cameraPos.xyz - inVert.worldPos;
-    float3 V = normalize(worldViewDir);
+    float3 V = isOrthographic() ? -cameraForward() : normalize(worldViewDir);
     // calculate reflect direction;
     float3 R = reflect(-V, N_w);
 
-    float maxLod = 5.0f;
     // === clearcoat ===
     float ccFactor = 0.0;
     float3 Ncc = N_w;
     float ccRoughness = material.clearcoatRoughness;
-    float F_coat = 0.0;
     float3 invF = float3(1.0);
 
     float3 ccAmbient = float3(0.0);
-    if (kHasClearcoat != 0 && ((ubo.featureMask & FEATURE_CLEARCOAT) != 0u)) {
+    if (kHasClearcoat != 0 && enabled(FEATURE_CLEARCOAT)) {
         ccFactor = material.clearcoatFactor;
         float2 ccUv = applyClearcoatTextureTransform(
             0, selectUv((material.flags >> 1) & 1, inVert.UV0, inVert.UV1));
@@ -155,32 +163,25 @@ float4 fragMain(VertexOutput inVert) : SV_Target {
             N * tncc.z
         );
 
+        if (!enabled(FEATURE_NORMAL)) Ncc = N;
         float NdotVcc = saturate(dot(Ncc, V));
-        F_coat = saturate((0.04 + 0.96 * pow(1.0 - NdotVcc, 5.0)) * ccFactor);
-        if (F_coat > 0.0) {
-            invF = float3(1.0 - F_coat);
-            // Calculate clearcoat reflection
-            float3 Rcc = reflect(-V, Ncc);
-            float3 ccEnv = environmentMap.SampleLevel(
-                                             environmentSampler, Rcc, ccRoughness * maxLod) .rgb;
-            ccAmbient = ccEnv * F_coat * ao;
-        }
+        float3 coatWeight = ccFactor * integratedBrdf(float3(0.04), NdotVcc, ccRoughness);
+        invF = 1.0 - saturate(coatWeight);
+        if (enabled(FEATURE_IBL))
+            ccAmbient = specularIbl(reflect(-V, Ncc), ccRoughness) * coatWeight * ao;
     }
 
-    // === ENVIRONMENT LIGHTING ===
-    float NdotV = max(dot(N_w, V), 0.0); // View angle
-    float3 F = FresnelSchlick(NdotV, f0);
-    float3 kD = (float3(1.0, 1.0, 1.0) - F) * (1.0 - metallic);
+    // Split-sum IBL. Only non-metals contribute diffuse reflection.
+    float3 ambient = float3(0.0);
+    if (enabled(FEATURE_IBL)) {
+        float NdotV = saturate(dot(N_w, V));
+        float3 specWeight = integratedBrdf(f0, NdotV, roughness);
+        float3 kD = (1.0 - saturate(specWeight)) * (1.0 - metallic);
+        float3 diffuse = diffuseIbl(N_w) * kD * baseColor.rgb;
+        float3 specular = specularIbl(R, roughness) * specWeight;
+        ambient = (diffuse + specular) * ao * invF;
+    }
 
-    // specular reflection approximation
-    float3 envSpec = environmentMap.SampleLevel(environmentSampler, R, roughness * maxLod).rgb;
-    // Rough diffuse reflection approximation
-    float3 envDiff = environmentMap.SampleLevel(environmentSampler, N_w, maxLod).rgb;
-
-    float3 envSpecTerm = envSpec * EnvBRDFApprox(f0, roughness, NdotV);
-    float3 ambient = (envDiff * kD * baseColor.rgb + envSpecTerm) * ao * invF;
-
-    float3 emission = emissive * material.emissiveFactor.rgb * invF;
     LightingSurface surface;
     surface.position = inVert.worldPos;
     surface.V = V;
@@ -191,7 +192,8 @@ float4 fragMain(VertexOutput inVert) : SV_Target {
     surface.coatN = Ncc;
     surface.coatFactor = ccFactor;
     surface.coatRoughness = ccRoughness;
-    float3 color = emission + ambient + ccAmbient + directLighting(surface);
+    float3 color = emission * invF + ambient + ccAmbient;
+    if (enabled(FEATURE_DIRECT_LIGHT)) color += directLighting(surface);
 
     return float4(color, baseColor.a);
 }
